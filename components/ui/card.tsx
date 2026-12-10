@@ -5,10 +5,8 @@ import { BackgroundConfig } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { CodeSidebarData, useCodeSidebar } from '../ui/code-sidebar';
-import { ArrowSquareOutIcon, EyeIcon } from '@phosphor-icons/react';
+import { EyeIcon } from '@phosphor-icons/react';
 import { Badge } from './badge';
-import Avatar from './avatar';
-import { toolTipStyle } from './tooltip';
 import { useState, useRef } from 'react';
 import { analytics } from '@/lib/analytics';
 
@@ -119,38 +117,6 @@ export const BackgroundCard = ({
                 <CodeIcon weight='bold' size={15} />
                 Code
               </button>
-            </div>
-            <div className={cn(
-              "absolute top-0 right-2 max-md:top-1 max-md:right-0 group flex justify-center items-center",
-              "transition-transform duration-500 ease-out",
-              isHovered && 'md:-translate-y-8'
-            )}>
-              <a
-                href={config.author?.redirectUrl}
-                target='_blank'
-                rel='noopener noreferrer'
-              >
-                <Avatar
-                  url={config.author?.imageUrl}
-                  className={cn(
-                    'rounded-full border-2 border-base-content/20 size-10',
-                    'cursor-pointer md:size-16',
-                  )}
-                />
-                <span className={cn(toolTipStyle, "font-semibold px-1 py-0 whitespace-nowrap")}>
-                  @{config.author?.name}
-                </span>
-                <span
-                  className={cn(
-                    'text-xs w-full flex justify-center items-center gap-1 text-base-content/70 font-sans',
-                    '-translate-y-2 opacity-0 transition-all duration-150 mt-0.5',
-                    'group-hover:translate-y-0 group-hover:opacity-100'
-                  )}
-                >
-                  <span> Author </span>
-                  <ArrowSquareOutIcon size={11} />
-                </span>
-              </a>
             </div>
           </div>
         </div>
