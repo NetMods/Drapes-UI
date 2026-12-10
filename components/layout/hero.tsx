@@ -39,6 +39,7 @@ export async function HeroSection() {
             )}
             href="https://github.com/Netmods/Drapes-ui"
             target="_blank"
+            rel="noopener noreferrer"
           >
             <GithubLogoIcon size={20} weight="bold" />
             Contribute Here
