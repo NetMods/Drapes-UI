@@ -2,8 +2,7 @@ import { existsSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { RegistryEntries } from './registry.config';
 
-const quiet = process.argv.includes('--quiet');
-const log = quiet ? (..._args: unknown[]) => { } : console.log.bind(console);
+type Log = (...args: unknown[]) => void;
 
 function kebabToPascal(str: string): string {
   return str
@@ -12,7 +11,7 @@ function kebabToPascal(str: string): string {
     .join('');
 }
 
-function generateIndexFile() {
+export function generateIndex(log: Log = console.log) {
   const validBackgrounds = RegistryEntries.filter(entry => {
     const folder = entry.endsWith('+') ? entry.slice(0, -1) : entry;
     const indexPath = join('backgrounds', folder, 'index.tsx');
@@ -129,4 +128,3 @@ configs.forEach((config) => {
   log(`✅ Generated ${serverOutputPath} (server-safe, configs only)`);
 }
 
-generateIndexFile();

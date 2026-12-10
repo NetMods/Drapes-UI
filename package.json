@@ -3,12 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "generate-index": "NODE_NO_WARNINGS=1 pnpx tsx backgrounds/generate-index.ts",
-    "generate-codes": "NODE_NO_WARNINGS=1 pnpx tsx backgrounds/generate-code.ts",
-    "generate-codes:force": "NODE_NO_WARNINGS=1 pnpx tsx backgrounds/generate-code.ts --force",
-    "generate": "pnpm run generate-index && pnpm run generate-codes",
-    "dev": "NODE_NO_WARNINGS=1 pnpx tsx scripts/dev.ts",
-    "build": "pnpm run generate && next build",
+    "predev": "tsx backgrounds/generate.ts",
+    "dev": "next dev --turbo",
+    "prebuild": "tsx backgrounds/generate.ts",
+    "build": "next build",
     "start": "next start",
     "lint": "biome check",
     "format": "biome format --write"

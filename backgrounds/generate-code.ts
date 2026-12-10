@@ -4,9 +4,8 @@ import { glob } from 'glob';
 import { BundledTheme, codeToHtml, createHighlighter } from 'shiki';
 import { transform } from 'sucrase';
 
-const force = process.argv.includes('--force');
-const quiet = process.argv.includes('--quiet');
-const log = quiet ? (..._args: unknown[]) => {} : console.log.bind(console);
+type Log = (...args: unknown[]) => void;
+let log: Log = console.log;
 
 export const convertTsToJs = (tsCode: string): string => {
   const result = transform(tsCode, {
@@ -174,7 +173,8 @@ function writeOutput(dir: string, tsxCodeHTML: string, tsxCode: string, jsxCodeH
   }
 }
 
-(async () => {
+export async function generateCodes({ force = false, log: logger = console.log }: { force?: boolean; log?: Log } = {}) {
+  log = logger;
   const backgrounds = glob.sync('backgrounds/*/index.tsx');
   const toProcess = force ? backgrounds : backgrounds.filter(isStale);
 
@@ -194,4 +194,4 @@ function writeOutput(dir: string, tsxCodeHTML: string, tsxCode: string, jsxCodeH
 
   highlighter.dispose();
   log('All components processed.');
-})();
+}
