@@ -1,12 +1,34 @@
 'use client'
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
 import { useCommandPalette } from "./context";
 import CommandPaletteDropdown from "./dropdown";
 import { ArrowRightIcon } from "@phosphor-icons/react";
+import { LiquidGlass } from "@/components/ui/liquid-glass";
 
 export function CommandPalette() {
   const { isOpen, toggleOpen, inputValue, setInputValue, handleSubmit } = useCommandPalette()
+
+  // The glass gets an explicit height that follows its content, so a CSS
+  // transition can animate it when the suggestions change (auto heights
+  // don't transition). It starts as auto on every open: auto -> px doesn't
+  // interpolate, so the first measure lands without animating.
+  const contentRef = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number>()
+
+  useLayoutEffect(() => {
+    const el = contentRef.current
+    if (!isOpen || !el) return
+    const measure = () => setHeight(el.offsetHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el, { box: "border-box" })
+    return () => {
+      observer.disconnect()
+      setHeight(undefined)
+    }
+  }, [isOpen])
 
   if (!isOpen) return null;
 
@@ -27,11 +49,17 @@ export function CommandPalette() {
           backgroundColor: 'rgba(0, 0, 0, 0.4)'
         }}
       />
-      <div
-        className={`absolute rounded-lg shadow-xl animate-in top-[20vh]`}
+      {/* animate-in lives on the glass itself: an ancestor animating opacity
+          would become its backdrop root and it would refract nothing.
+          The height transition re-fits the refraction every frame
+          (LiquidGlass follows its own resizes before paint). */}
+      <LiquidGlass
+        preset="palette"
+        className="absolute top-[20vh] animate-in overflow-hidden text-base-content rounded-2xl transition-[height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        style={{ height }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-col bg-white/10 text-base-content backdrop-blur-sm rounded-lg p-0.5 border border-base-300/50">
+        <div ref={contentRef} className="flex flex-col p-0.5">
           <div className="relative h-10 w-full md:w-lg md:h-14">
             <div className="w-full h-full flex justify-center items-center p-2">
               <MagnifyingGlassIcon size={22} className="mr-3 text-base-content" weight="bold" />
@@ -57,7 +85,7 @@ export function CommandPalette() {
 
           <CommandPaletteDropdown />
         </div>
-      </div>
+      </LiquidGlass>
     </div>
   )
 

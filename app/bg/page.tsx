@@ -1,6 +1,7 @@
 'use client'
 import '@/backgrounds'
 import { registry } from '@/lib/registry';
+import type { BackgroundEntry } from '@/lib/types';
 import { ControlPanel } from '@/components/ui/control-panel';
 import { CodeSidebarData, useCodeSidebar } from "@/components/ui/code-sidebar"
 import { useSettingsSidebar } from "@/components/ui/settings-sidebar"
@@ -9,21 +10,17 @@ import { useEffect, useRef, useState } from "react";
 import { useBackgroundProps } from '@/lib/background-context';
 import { SettingsButton, LeftButton, RightButton, CodeButton, MobileControls } from './components'
 import ToolButton from './components/tools-button';
+import { LiquidGlass } from '@/components/ui/liquid-glass';
+import { LAYER, TopLayer } from '@/components/ui/top-layer';
+import { useCommandPalette } from '@/components/layout/command-palette/context';
 
 export default function Page() {
   const searchParams = useSearchParams()
-  const router = useRouter()
   const id = searchParams.get('id')
   const currentId = id ? parseInt(id, 10) : 0
   const entry = registry.get(String(currentId));
-  const totalBackground = registry.getSize()
 
-  const { props, setProps } = useBackgroundProps();
-  const propsRef = useRef(props);
-  const [isRecording, setIsRecording] = useState(false);
-  const stopRecordingRef = useRef<(() => void) | null>(null);
-
-  useEffect(() => { propsRef.current = props; }, [props]);
+  const { setProps } = useBackgroundProps();
 
   useEffect(() => {
     if (entry?.config.defaultProps) {
@@ -39,7 +36,31 @@ export default function Page() {
     )
   }
 
+  return <BackgroundView currentId={currentId} entry={entry} />
+}
+
+// Split from Page so every hook runs unconditionally (Page returns early
+// for an unknown id)
+function BackgroundView({ currentId, entry }: { currentId: number; entry: BackgroundEntry }) {
+  const router = useRouter()
+  const totalBackground = registry.getSize()
   const { config, component: Component } = entry;
+
+  const { props } = useBackgroundProps();
+  const propsRef = useRef(props);
+  const [isRecording, setIsRecording] = useState(false);
+  const stopRecordingRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => { propsRef.current = props; }, [props]);
+
+  const {
+    isOpen: isSettingsOpen,
+    openSettingsSidebar,
+    toggleSettingsSidebar,
+    closeSettingsSidebar
+  } = useSettingsSidebar();
+  const { isOpen: isCodeOpen, openCodeSidebar, toggleCodeSidebar, closeCodeSidebar } = useCodeSidebar();
+  const { isOpen: isPaletteOpen } = useCommandPalette();
 
   const generateUsageCode = () => {
     const baseCode = config.code.rawUsage;
@@ -53,68 +74,112 @@ export default function Page() {
     return updatedCode;
   };
 
-  const { openSettingsSidebar, closeSettingsSidebar } = useSettingsSidebar();
-  const { openCodeSidebar, closeCodeSidebar } = useCodeSidebar();
-
+  // Prev/next keep the open sidebar open; it is refreshed for the new
+  // background below once the id has changed
   const handleLeft = () => {
     stopRecordingRef.current?.();
-    closeSettingsSidebar();
-    closeCodeSidebar();
     const newId = Math.max(1, currentId - 1)
     router.replace(`?id=${newId}`)
   }
 
   const handleRight = () => {
     stopRecordingRef.current?.();
-    closeSettingsSidebar();
-    closeCodeSidebar();
     const newId = currentId + 1
     router.replace(`?id=${newId}`)
   }
+
+  const getCodeData = (fresh = false): CodeSidebarData => ({
+    id: currentId,
+    name: config.name,
+    usage: config.code.usage,
+    // Right after a switch the props still hold the previous background's
+    // values; they are about to reset to the defaults rawUsage is built from
+    rawUsage: fresh ? config.code.rawUsage : generateUsageCode(),
+    js: config.code.jsx,
+    ts: config.code.tsx,
+    rawjs: config.code.rawjsx,
+    rawts: config.code.rawtsx
+  })
 
   const handleSettingSidebar = () => {
     const controlpanel = <ControlPanel controls={config.controls} />
     openSettingsSidebar(controlpanel, handleCodeSidebar)
   }
 
-  const handleCodeSidebar = () => {
-    const data: CodeSidebarData = {
-      id: parseInt(id!),
-      name: config.name,
-      usage: config.code.usage,
-      rawUsage: generateUsageCode(),
-      js: config.code.jsx,
-      ts: config.code.tsx,
-      rawjs: config.code.rawjsx,
-      rawts: config.code.rawtsx
-    }
-    openCodeSidebar(data, { type: "settings", callback: handleSettingSidebar })
+  const handleCodeSidebar = (fresh = false) => {
+    openCodeSidebar(getCodeData(fresh), { type: "settings", callback: handleSettingSidebar })
   }
+
+  // Settings and Code buttons toggle their sidebar and close the other one
+  // (one open at a time); the header buttons inside the sidebars use the
+  // plain open handlers above.
+  const handleSettingButton = () => {
+    closeCodeSidebar()
+    toggleSettingsSidebar(<ControlPanel controls={config.controls} />, handleCodeSidebar)
+  }
+
+  const handleCodeButton = () => {
+    closeSettingsSidebar()
+    toggleCodeSidebar(getCodeData(), { type: "settings", callback: handleSettingSidebar })
+  }
+
+  // After prev/next: swap the open sidebar's content (and its header
+  // callbacks, which close over this background) for the new background
+  const shownIdRef = useRef(currentId);
+  useEffect(() => {
+    if (shownIdRef.current === currentId) return;
+    shownIdRef.current = currentId;
+    if (isSettingsOpen) handleSettingSidebar();
+    else if (isCodeOpen) handleCodeSidebar(true);
+  });
 
   return (
     <div>
       <div className="flex justify-between items-center p-1 text-base-content/70">
-        <SettingsButton action={handleSettingSidebar} className='max-sm:hidden backdrop-blur-xl' />
+        <SettingsButton action={handleSettingButton} className='max-sm:hidden' />
 
-        <div className="flex justify-center gap-3 items-center max-sm:flex-1 max-sm:justify-start">
-          <LeftButton action={handleLeft} isDisabled={currentId === 1} className='max-sm:hidden p-2 backdrop-blur-xl' />
-          <div className="max-sm:bg-white/10 py-0.5 rounded backdrop-blur-xl font-serif text-[1.5rem] md:text-2xl lg:text-3xl w-full md:w-60 flex justify-center items-center max-sm:justify-between max-sm:px-2">
-            <span>
+        {/* Mobile title bar; on desktop it lives in the TopLayer below */}
+        <div className="flex flex-1 items-center justify-start sm:hidden">
+          <LiquidGlass
+            preset="bar"
+            className="lg-rim-soft rounded-2xl px-2 py-1 font-sans text-xl w-full whitespace-nowrap flex justify-between items-center gap-2"
+          >
+            <span className="min-w-0 truncate font-semibold">
               {config.name}
             </span>
             <ToolButton
               mobile
-              className='sm:hidden'
               backgroundName={config.name}
               onRecordingStateChange={setIsRecording}
               onRegisterStop={(fn) => { stopRecordingRef.current = fn; }}
             />
-          </div>
-          <RightButton action={handleRight} isDisabled={currentId === totalBackground} className='max-sm:hidden p-2 backdrop-blur-xl' />
+          </LiquidGlass>
         </div>
 
-        <CodeButton action={handleCodeSidebar} className='max-sm:hidden  backdrop-blur-xl' />
+        <CodeButton action={handleCodeButton} className='max-sm:hidden' />
       </div>
+
+      {/* Desktop prev/title/next, in <body> so it stays above the sidebars'
+          blur (nothing inside the page wrapper can stack over them). Same
+          spot as the row above: its top padding plus the wrapper's border.
+          Drops under the command palette's backdrop while that is open. */}
+      <TopLayer>
+        <div
+          className="pointer-events-none fixed inset-x-0 top-1.5 flex justify-center items-center gap-3 text-base-content/70 max-sm:hidden"
+          style={{ zIndex: isPaletteOpen ? LAYER.underPalette : LAYER.toolbar }}
+        >
+          <LeftButton action={handleLeft} isDisabled={currentId === 1} className='pointer-events-auto p-2' />
+          <LiquidGlass
+            preset="bar"
+            className="pointer-events-auto lg-rim-soft p-2 px-4 rounded-full font-sans text-xl md:min-w-60 whitespace-nowrap flex justify-center items-center"
+          >
+            <span className="min-w-0 truncate font-semibold">
+              {config.name}
+            </span>
+          </LiquidGlass>
+          <RightButton action={handleRight} isDisabled={currentId === totalBackground} className='pointer-events-auto p-2' />
+        </div>
+      </TopLayer>
 
       <div className="inset-0 fixed top-0 left-0 -z-10">
         <Component key={currentId} {...props} />
@@ -123,18 +188,18 @@ export default function Page() {
       <LeftButton
         action={handleLeft}
         isDisabled={currentId === 1}
-        className='fixed top-1/2 sm:hidden bg-white/10 border border-white/30 text-base-content/70 ml-1 p-1 rounded-xl backdrop-blur-xl'
+        className='fixed top-1/2 sm:hidden text-base-content/70 ml-1 p-1.5'
         size={23}
       />
       <RightButton
         action={handleRight}
         isDisabled={currentId === totalBackground}
-        className='fixed top-1/2 right-0 sm:hidden bg-white/10 border border-white/30 text-base-content/70 mr-1 p-1 rounded-xl backdrop-blur-xl'
+        className='fixed top-1/2 right-0 sm:hidden text-base-content/70 mr-1 p-1.5'
         size={23}
       />
       <MobileControls
-        handleSettingSidebar={handleSettingSidebar}
-        handleCodeSidebar={handleCodeSidebar}
+        handleSettingSidebar={handleSettingButton}
+        handleCodeSidebar={handleCodeButton}
       />
       <div className="max-sm:hidden">
         <ToolButton

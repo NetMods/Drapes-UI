@@ -4,6 +4,7 @@ import { FolderSimpleIcon, ClipboardTextIcon, FileIcon, CheckIcon, LinkIcon } fr
 import { MouseEvent, useEffect, useState } from "react"
 import { BundledLanguage, codeToHtml } from 'shiki';
 import { analytics } from '@/lib/analytics';
+import { LiquidGlass } from './liquid-glass';
 
 type Props = {
   htmlCode: string;
@@ -50,13 +51,18 @@ export default function Code({ htmlCode, code, filename, dynamic, language, type
   };
 
   return (
-    <div className='bg-base-100/30 rounded-lg'>
+    // A plain dark surface, no glass, so the code stays readable. No
+    // backdrop-filter anywhere in here either: it would turn the block into
+    // the copy buttons' backdrop root and stop them refracting.
+    <div className='bg-black/60 rounded-xl'>
       <div
-        className={cn('flex overflow-hidden justify-between items-center px-2 py-1.5 pb-1 border-b',
-          'border-white/15 transition-all bg-base-100/10 backdrop-blur-3xl rounded-t-lg')}
+        className={cn('flex gap-2 justify-between items-center px-2 py-1.5 border-b',
+          'border-white/10 bg-white/3 rounded-t-xl')}
       >
         {filename &&
-          <div className="text-[0.70rem] sm:text-xs font-medium font-mono">
+          // Clipped here, not on the header: that would cut off the copy
+          // buttons' shadow and hover scale
+          <div className="min-w-0 overflow-hidden text-[0.70rem] sm:text-xs font-medium font-mono">
             {filename.split('/').map((item, i, arr) => (
               <span key={i} className='inline-flex justify-center items-center'>
                 <span
@@ -78,28 +84,34 @@ export default function Code({ htmlCode, code, filename, dynamic, language, type
             ))}
           </div>
         }
-        <div className='flex justify-center items-center gap-0.5'>
+        <div className='flex justify-center items-center gap-1.5'>
           {
             raw &&
-            <button
+            <LiquidGlass
+              as="button"
+              preset="button"
+              aria-label="Copy raw URL"
               onClick={(event: MouseEvent<HTMLButtonElement>) => {
                 copyData(event, true)
               }}
-              className="text-white cursor-pointer p-1 rounded-lg hover:bg-base-content/20 transition-colors group"
+              className="text-white cursor-pointer p-1.5 rounded-full group"
             >
-              <LinkIcon size={17} weight='bold' className="group-[.clicked]:hidden" />
-              <CheckIcon size={17} weight='bold' className="hidden group-[.clicked]:block" />
-            </button>
+              <LinkIcon size={15} weight='bold' className="group-[.clicked]:hidden" />
+              <CheckIcon size={15} weight='bold' className="hidden group-[.clicked]:block" />
+            </LiquidGlass>
           }
-          <button
+          <LiquidGlass
+            as="button"
+            preset="button"
+            aria-label="Copy code"
             onClick={(event: MouseEvent<HTMLButtonElement>) => {
               copyData(event)
             }}
-            className="text-white cursor-pointer p-1 rounded-lg hover:bg-base-content/20 transition-colors group"
+            className="text-white cursor-pointer p-1.5 rounded-full group"
           >
-            <ClipboardTextIcon size={17} weight='bold' className="group-[.clicked]:hidden" />
-            <CheckIcon size={17} weight='bold' className="hidden group-[.clicked]:block" />
-          </button>
+            <ClipboardTextIcon size={15} weight='bold' className="group-[.clicked]:hidden" />
+            <CheckIcon size={15} weight='bold' className="hidden group-[.clicked]:block" />
+          </LiquidGlass>
         </div>
       </div>
       {html ? (

@@ -6,6 +6,7 @@ import { Toggle } from "./toggle";
 import { MediaInput } from "./media-input";
 import { TextInput } from "./text-input";
 import { DownloadButton } from "./download-button";
+import { LiquidGlass } from "./liquid-glass";
 
 interface Control {
   type: "slider" | "color" | "toggle" | "select" | "media-input" | "text-input" | "download";
@@ -29,8 +30,18 @@ interface Control {
 export const ControlPanel = ({ controls }: { controls: Control[] }) => {
   const { props: values, updateProp } = useBackgroundProps();
 
-  const sliders = controls.filter((c) => c.type === "slider");
-  const others = controls.filter((c) => c.type !== "slider");
+  // One Control Center tile per kind of control; empty kinds get no tile
+  const groups = [
+    { id: "parameters", items: controls.filter((c) => c.type === "slider") },
+    { id: "colors", items: controls.filter((c) => c.type === "color") },
+    { id: "toggles", items: controls.filter((c) => c.type === "toggle") },
+    {
+      id: "options",
+      items: controls.filter(
+        (c) => c.type !== "slider" && c.type !== "color" && c.type !== "toggle",
+      ),
+    },
+  ].filter((g) => g.items.length > 0);
 
   const renderControl = (control: Control) => {
     const safeProps = {
@@ -129,24 +140,23 @@ export const ControlPanel = ({ controls }: { controls: Control[] }) => {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      {others.length > 0 && (
-        <div className="flex flex-col gap-2 bg-base-200/30 p-3 rounded-lg">
-          <h3 className="font-sans text-sm font-semibold text-base-content/70 mb-1">
-            Options
-          </h3>
-          {others.map(renderControl)}
-        </div>
-      )}
-
-      {sliders.length > 0 && (
-        <div className="flex flex-col gap-2 bg-base-200/30 p-3 rounded-lg">
-          <h3 className="font-sans text-sm font-semibold text-base-content/70 mb-1">
-            Parameters
-          </h3>
-          {sliders.map(renderControl)}
-        </div>
-      )}
+    // On standard-DPI screens, 12px text with `antialiased` (body) renders
+    // thin and faint: turn macOS font smoothing back on and step every
+    // `text-xs` in the controls up to 13px
+    <div className="flex flex-col gap-3 lowdpi:subpixel-antialiased lowdpi:[--text-xs:0.8125rem]">
+      {groups.map((group, i) => (
+        <LiquidGlass
+          key={group.id}
+          preset="tile"
+          className="flex flex-col gap-3 p-3 rounded-2xl"
+          // Each tile is a stacking context, so a later tile would paint
+          // over a dropdown that hangs out of an earlier one. Earlier tiles
+          // stack higher, since dropdowns open downward.
+          style={{ zIndex: groups.length - i }}
+        >
+          {group.items.map(renderControl)}
+        </LiquidGlass>
+      ))}
     </div>
   );
 };

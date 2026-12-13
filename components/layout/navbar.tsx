@@ -1,76 +1,190 @@
-'use client'
-import { GithubLogoIcon, TwitterLogoIcon } from "@phosphor-icons/react/dist/ssr"
-import { MagnifyingGlassIcon, StarIcon } from "@phosphor-icons/react/dist/ssr"
-import { CommandIcon } from "@phosphor-icons/react"
-import Image from "next/image"
-import { useCommandPalette } from "./command-palette/context"
+"use client";
+import {
+  GithubLogoIcon,
+  MagnifyingGlassIcon,
+  StarIcon,
+  XLogoIcon,
+} from "@phosphor-icons/react/dist/ssr";
+import Image from "next/image";
+import { type PointerEvent, useRef } from "react";
+import { useCommandPalette } from "./command-palette/context";
+import { cn } from "@/lib/utils";
+import { LiquidGlass } from "@/components/ui/liquid-glass";
 
 interface NavbarProps {
   initialStars?: number;
 }
 
+// Every navbar icon shares one size and the regular weight so they read as equals
+const ICON_SIZE = 20;
+
+// Bare icons: the spotlight does the highlighting, so no fill or border
+const actionClass = cn(
+  "cursor-pointer inline-flex items-center justify-center rounded-lg text-white/75 outline-none",
+  "transition-[color,scale] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-[0.94] active:duration-100",
+  "hover:text-white focus-visible:text-white focus-visible:ring-1 focus-visible:ring-white/30",
+);
+
+const TWITTER_PROFILES = [
+  "https://x.com/Dharmeshwr",
+  "https://x.com/Monkey_d_aryan",
+];
+const TWITTER_INDEX_KEY = "twitter-profile-index";
+// Fallback when localStorage is unavailable (private mode, blocked storage)
+let memoryTwitterIndex = 0;
+
+/**
+ * Returns the profile to open on this click and advances to the next, so
+ * clicks alternate 0, 1, 0, 1… The position lives in localStorage, so the
+ * alternation carries over reloads and visits.
+ */
+const nextTwitterIndex = () => {
+  let index = memoryTwitterIndex;
+  try {
+    const stored = Number(window.localStorage.getItem(TWITTER_INDEX_KEY));
+    if (Number.isInteger(stored)) index = stored;
+  } catch {}
+  // Guards a hand-edited or stale value
+  index = Math.abs(index) % TWITTER_PROFILES.length;
+
+  const next = (index + 1) % TWITTER_PROFILES.length;
+  memoryTwitterIndex = next;
+  try {
+    window.localStorage.setItem(TWITTER_INDEX_KEY, String(next));
+  } catch {}
+  return index;
+};
+
 export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
-  const { toggleOpen } = useCommandPalette()
+  const { toggleOpen } = useCommandPalette();
+  const spotlight = useSpotlight();
 
   const handleTwitterLink = () => {
-    const profiles = ['https://x.com/Dharmeshwr', 'https://x.com/Monkey_d_aryan']
-    const link = profiles[Math.floor(Math.random() * 2)]
-    window.open(link, '_blank', 'noopener,noreferrer')
-  }
+    const link = TWITTER_PROFILES[nextTwitterIndex()];
+    window.open(link, "_blank", "noopener,noreferrer");
+  };
 
   return (
-    <div className="w-full text-white font-sans p-2 px-6 mt-4 rounded-full border border-white/20 shadow-xl backdrop-blur-3xl max-w-200 mx-auto select-none">
-      <div className="flex justify-between text-md md:text-xl items-center">
-        <div className="flex items-center justify-center gap-3 text-white">
-          <Image
-            src={"/logo-white.svg"}
-            alt="logo"
-            width={20}
-            height={20}
-          />
-          Drapes UI
-        </div>
+    <div
+      id="site-navbar"
+      className="sticky top-0 z-50 w-full pt-4 px-2 pointer-events-none"
+    >
+      <LiquidGlass
+        ref={spotlight.ref}
+        preset="bar"
+        {...spotlight.handlers}
+        className={cn(
+          "group/spot pointer-events-auto w-full text-white font-sans p-2 px-6 rounded-full max-w-200 mx-auto select-none",
+          "transition-[translate,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "in-data-[tabs-pinned=true]:-translate-y-[calc(100%+2rem)] in-data-[tabs-pinned=true]:opacity-0 in-data-[tabs-pinned=true]:pointer-events-none",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="nav-spot pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-data-[spot=on]/spot:opacity-100 group-data-[spot=on]/spot:duration-150"
+        />
+        <span
+          aria-hidden="true"
+          className="nav-spot-rim pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-data-[spot=on]/spot:opacity-100 group-data-[spot=on]/spot:duration-150"
+        />
 
-        <div className="flex gap-1 items-center max-md:scale-95">
-          <span
-            onClick={toggleOpen}
-            className="cursor-pointer max-sm:size-8 max-sm:inline-flex sm:p-1 justify-center items-center mr-1 rounded-lg text-white bg-white/5 backdrop-blur-sm" >
-            <span className="flex justify-center items-center gap-1 text-[15px] px-1">
-              <MagnifyingGlassIcon size={19} weight="bold" />
-              <span className="hidden sm:flex sm:items-center sm:justify-center"><CommandIcon size={19} />K</span>
-            </span>
-          </span>
+        <div className="relative flex justify-between text-md md:text-xl items-center">
+          <div className="flex items-center justify-center gap-3 text-white">
+            <Image src={"/logo-white.svg"} alt="logo" width={20} height={20} />
+            Drapes UI
+          </div>
 
-          <div className="hidden sm:block h-6 w-px bg-white/20" />
-
-          <a
-            href="https://github.com/Netmods/Drapes-ui"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span
-              className="cursor-pointer flex gap-1 p-1 justify-center items-center mx-1 rounded-lg text-white bg-white/5 backdrop-blur-sm text-[15px]"
+          <div className="flex gap-2 items-center max-md:scale-95">
+            <button
+              type="button"
+              onClick={toggleOpen}
+              aria-label="Search backgrounds"
+              className={cn(actionClass, "size-8")}
             >
-              {initialStars > 0 &&
-                <>
-                  <StarIcon size={15} weight="fill" className="ml-1" />
-                  <span className="text-sm mr-1 mt-0.5 stars-value">{initialStars}</span>
-                </>
-              }
-              <GithubLogoIcon size={22} className="shrink-0" weight="regular" />
-            </span>
-          </a>
+              <MagnifyingGlassIcon size={ICON_SIZE} className="shrink-0" />
+            </button>
 
-          <div className="hidden sm:block h-6 w-px bg-white/20" />
+            <div
+              aria-hidden="true"
+              className="hidden sm:block h-5 w-px bg-white/20"
+            />
 
-          <span
-            className="cursor-pointer p-1 rounded-lg group text-white bg-white/5 backdrop-blur-sm ml-1"
-            onClick={handleTwitterLink}
-          >
-            <TwitterLogoIcon size={22} className="shrink-0" weight="regular" />
-          </span>
+            <a
+              href="https://github.com/Netmods/Drapes-ui"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub repository"
+              className={cn(
+                actionClass,
+                initialStars > 0 ? "h-8 gap-2 px-2" : "size-8",
+              )}
+            >
+              {initialStars > 0 && (
+                <span className="inline-flex items-center gap-1 font-mono text-xs leading-none">
+                  <StarIcon size={14} weight="fill" className="shrink-0" />
+                  {initialStars}
+                </span>
+              )}
+              <GithubLogoIcon size={ICON_SIZE} className="shrink-0" />
+            </a>
+
+            <div
+              aria-hidden="true"
+              className="hidden sm:block h-5 w-px bg-white/20"
+            />
+
+            <button
+              type="button"
+              onClick={handleTwitterLink}
+              aria-label="X (Twitter)"
+              className={cn(actionClass, "size-8")}
+            >
+              <XLogoIcon size={ICON_SIZE} className="shrink-0" />
+            </button>
+          </div>
         </div>
-      </div>
-    </div >
-  )
+      </LiquidGlass>
+    </div>
+  );
+};
+
+/**
+ * A soft light that follows the mouse across the bar and catches its rim
+ * (the look lives in .nav-spot / .nav-spot-rim). On touch it lights up under
+ * the finger while pressed, then fades. Writes CSS vars and a data attribute
+ * directly, so moving the pointer never re-renders.
+ */
+function useSpotlight() {
+  const ref = useRef<HTMLDivElement>(null);
+
+  const place = (e: PointerEvent<HTMLElement>) => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    el.style.setProperty("--spot-x", `${e.clientX - rect.left}px`);
+    el.style.setProperty("--spot-y", `${e.clientY - rect.top}px`);
+  };
+  const show = (on: boolean) => {
+    if (ref.current) ref.current.dataset.spot = on ? "on" : "off";
+  };
+
+  return {
+    ref,
+    handlers: {
+      onPointerMove: (e: PointerEvent<HTMLElement>) => {
+        place(e);
+        if (e.pointerType !== "touch") show(true);
+      },
+      onPointerLeave: () => show(false),
+      onPointerDown: (e: PointerEvent<HTMLElement>) => {
+        if (e.pointerType !== "touch") return;
+        place(e);
+        show(true);
+      },
+      onPointerUp: (e: PointerEvent<HTMLElement>) => {
+        if (e.pointerType === "touch") show(false);
+      },
+      onPointerCancel: () => show(false),
+    },
+  };
 }

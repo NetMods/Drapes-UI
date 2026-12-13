@@ -1,11 +1,12 @@
 "use client";
-import { Drawer } from 'vaul';
-import { createContext, useState, ReactNode, useEffect, use } from 'react';
-import { PuzzlePieceIcon, FileTsxIcon, FileJsxIcon, XIcon, GearIcon } from '@phosphor-icons/react';
+import { createContext, useState, ReactNode, useEffect, use, useCallback } from 'react';
+import { PuzzlePieceIcon, FileTsxIcon, FileJsxIcon, GearIcon } from '@phosphor-icons/react';
 import { usePathname } from 'next/navigation';
 import Code from './code';
 import { CodeIcon, EyeIcon } from '@phosphor-icons/react/dist/ssr';
-import { useMediaQuery } from '@/hooks/use-media-query';
+import { cn } from '@/lib/utils';
+import { BlurSidebar, SidebarIconButton } from './blur-sidebar';
+import { LiquidGlass } from './liquid-glass';
 
 export interface CodeSidebarData {
   id: number
@@ -28,6 +29,8 @@ interface CodeSidebarContextType {
   data: CodeSidebarData | null;
   opener: Opener | null;
   openCodeSidebar: (data: CodeSidebarData, openerHelper?: Opener) => void;
+  /** Closes the sidebar if it is open on the same background, opens (or switches to) it otherwise. */
+  toggleCodeSidebar: (data: CodeSidebarData, openerHelper?: Opener) => void;
   closeCodeSidebar: () => void;
 }
 
@@ -51,9 +54,14 @@ export function CodeSidebarProvider({ children }: { children: ReactNode }) {
     setIsOpen(true);
   };
 
-  const closeCodeSidebar = () => {
+  const closeCodeSidebar = useCallback(() => {
     setIsOpen(false);
     setOpener(null);
+  }, []);
+
+  const toggleCodeSidebar = (newData: CodeSidebarData, openerHelper?: Opener) => {
+    if (isOpen && data?.id === newData.id) closeCodeSidebar();
+    else openCodeSidebar(newData, openerHelper);
   };
 
   return (
@@ -63,6 +71,7 @@ export function CodeSidebarProvider({ children }: { children: ReactNode }) {
         data,
         opener,
         openCodeSidebar,
+        toggleCodeSidebar,
         closeCodeSidebar
       }}
     >
@@ -81,117 +90,116 @@ export function useCodeSidebar() {
 
 export function CodeSidebar() {
   const { isOpen, data, closeCodeSidebar, opener } = useCodeSidebar();
-  const [activeTab, setActiveTab] = useState('ts');
+  const [activeTab, setActiveTab] = useState<'ts' | 'js'>('ts');
   const pathname = usePathname();
-  const { isMobile } = useMediaQuery();
 
   return (
-    <Drawer.Root
+    <BlurSidebar
+      id="code"
       open={isOpen}
-      onOpenChange={(open) => !open && closeCodeSidebar()}
-      direction={isMobile ? "bottom" : "right"}
+      onClose={closeCodeSidebar}
+      side="right"
+      label="Code"
+      closeLabel="Close code"
+      widthClassName="[--panel-w:450px] xl:[--panel-w:max(450px,calc(33.333vw_-_50px))]"
+      title={
+        <span className='inline-flex items-center gap-2'>
+          <CodeIcon />
+          {pathname === '/' ? data?.name : "Code"}
+        </span>
+      }
+      actions={
+        opener && (
+          <SidebarIconButton
+            aria-label={opener.type === 'settings' ? 'Open settings' : 'Open preview'}
+            onClick={() => {
+              opener.callback();
+              closeCodeSidebar();
+            }}
+          >
+            {opener.type === 'settings' ? (
+              <GearIcon size={17} weight='bold' />
+            ) : (
+              <EyeIcon size={17} weight='bold' />
+            )}
+          </SidebarIconButton>
+        )
+      }
     >
-      <Drawer.Portal>
-        <Drawer.Content
-          data-vaul-no-drag
-          className="bg-base-content/5 border border-base-content/20 z-300 shadow backdrop-blur-3xl flex flex-col outline-0
-          sm:rounded-l-[10px] max-sm:rounded-t-[10px] h-2/3 sm:h-full max-sm:min-w-[300px] max-sm:w-full sm:min-w-[500px] xl:w-1/3
-          fixed bottom-0 right-0 text-base-content scrollbar"
-        >
-          <div className="p-4 pt-0 rounded-t-[10px] flex-1 overflow-y-auto">
-            <Drawer.Title className="font-medium mb-4 flex justify-between items-center">
-              <span className='text-3xl sm:text-4xl font-serif inline-flex justify-center items-center gap-2 mt-4'>
-                <CodeIcon />
-                {pathname === '/' ? data?.name : "Code"}
-              </span>
-              <div className="flex items-center gap-2">
-                {opener && (
-                  <button
-                    onClick={() => {
-                      opener.callback();
-                      closeCodeSidebar();
-                    }}
-                    className="text-white cursor-pointer p-1 rounded-lg bg-base-content/20 border border-base-content/20 transition-colors hover:bg-base-content/30"
-                  >
-                    {opener.type === 'settings' ? (
-                      <GearIcon size={17} weight='bold' />
-                    ) : (
-                      <EyeIcon size={17} weight='bold' />
-                    )}
-                  </button>
-                )}
-                <button
-                  onClick={closeCodeSidebar}
-                  className="text-white cursor-pointer p-1 rounded-lg bg-base-content/20 border border-base-content/20 transition-colors"
-                >
-                  <XIcon size={17} weight='bold' />
-                </button>
-              </div>
-            </Drawer.Title>
-            <div>
-              <div className='font-semibold font-sans text-base-content/70 flex justify-between items-center'>
-                <div className=' inline-flex justify-center items-center gap-1 '>
-                  <PuzzlePieceIcon size={20} weight='bold' />
-                  <span className='mt-0.5'> Usage </span>
-                </div>
-              </div>
-              <div className='relative mt-1'>
-                {data && (
-                  <Code
-                    filename={activeTab === 'js' ? 'app/page.jsx' : 'app/page.tsx'}
-                    language='jsx'
-                    dynamic={data.rawUsage}
-                    htmlCode={data?.usage}
-                    code={data?.rawUsage}
-                    backgroundId={data.id}
-                    backgroundName={data.name}
-                    codeType='usage'
-                  />
-                )}
-              </div>
-            </div>
-            <div className='mt-4'>
-              <div className="flex w-full mb-4 font-sans">
-                <button
-                  onClick={() => setActiveTab('ts')}
-                  className={`max-sm:text-[0.9rem] outline-0 cursor-pointer flex justify-center items-center font-medium gap-2 px-4 py-1 w-1/2 rounded-l-lg ${activeTab === 'ts'
-                    ? 'bg-base-content/20 text-base-content border border-base-content/20 inset-shadow-2xs'
-                    : 'bg-base-100/20 text-base-content/70 '
-                    }`}
-                >
-                  <FileTsxIcon size={20} className='shrink-0' />
-                  Typescript
-                </button>
-                <button
-                  onClick={() => setActiveTab('js')}
-                  className={`max-sm:text-[0.9rem] outline-0 cursor-pointer flex justify-center items-center font-medium gap-2 px-4 py-1 w-1/2 rounded-r-lg ${activeTab === 'js'
-                    ? 'bg-base-content/20 text-base-content border border-base-content/20'
-                    : 'bg-base-100/20 text-base-content/70 '
-                    }`}
-                >
-                  <FileJsxIcon size={20} className='shrink-0' />
-                  Javascript
-                </button>
-              </div>
-              <div className='relative'>
-                {data &&
-                  <Code
-                    filename={activeTab === 'js' ? 'app/components/ui/background.jsx' : 'app/components/ui/background.tsx'}
-                    htmlCode={activeTab === 'js' ? data.js : data.ts}
-                    code={activeTab === 'js' ? data.rawjs : data.rawts}
-                    id={data.id}
-                    type={activeTab}
-                    raw
-                    backgroundId={data.id}
-                    backgroundName={data.name}
-                    codeType={activeTab === 'js' ? 'jsx' : 'tsx'}
-                  />
-                }
-              </div>
-            </div>
+      {data && <CodeSidebarContent data={data} activeTab={activeTab} setActiveTab={setActiveTab} />}
+    </BlurSidebar>
+  );
+}
+
+function CodeSidebarContent({ data, activeTab, setActiveTab }: {
+  data: CodeSidebarData;
+  activeTab: 'ts' | 'js';
+  setActiveTab: (tab: 'ts' | 'js') => void;
+}) {
+  return (
+    <>
+      <div>
+        <div className='font-semibold font-sans text-base-content/70 flex justify-between items-center'>
+          <div className=' inline-flex justify-center items-center gap-1 '>
+            <PuzzlePieceIcon size={20} weight='bold' />
+            <span className='mt-0.5'> Usage </span>
           </div>
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root >
+        </div>
+        <div className='relative mt-1'>
+          <Code
+            filename={activeTab === 'js' ? 'app/page.jsx' : 'app/page.tsx'}
+            language='jsx'
+            dynamic={data.rawUsage}
+            htmlCode={data.usage}
+            code={data.rawUsage}
+            backgroundId={data.id}
+            backgroundName={data.name}
+            codeType='usage'
+          />
+        </div>
+      </div>
+      <div className='mt-4'>
+        {/* Segmented control: a refracting tile with an inset pill on
+            the active tab (no backdrop-filter inside the tile) */}
+        <LiquidGlass
+          preset="tile"
+          className="flex w-full mb-4 p-1 gap-1 rounded-xl font-sans"
+        >
+          {([
+            { id: 'ts', label: 'Typescript', Icon: FileTsxIcon },
+            { id: 'js', label: 'Javascript', Icon: FileJsxIcon },
+          ] as const).map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={activeTab === id}
+              onClick={() => setActiveTab(id)}
+              className={cn(
+                'max-sm:text-[0.9rem] outline-0 cursor-pointer flex justify-center items-center font-medium gap-2 px-4 py-1 w-1/2 rounded-[9px] transition-colors',
+                activeTab === id
+                  ? 'lg-inset text-base-content'
+                  : 'text-base-content/60 hover:text-base-content/85'
+              )}
+            >
+              <Icon size={20} className='shrink-0' />
+              {label}
+            </button>
+          ))}
+        </LiquidGlass>
+        <div className='relative'>
+          <Code
+            filename={activeTab === 'js' ? 'app/components/ui/background.jsx' : 'app/components/ui/background.tsx'}
+            htmlCode={activeTab === 'js' ? data.js : data.ts}
+            code={activeTab === 'js' ? data.rawjs : data.rawts}
+            id={data.id}
+            type={activeTab}
+            raw
+            backgroundId={data.id}
+            backgroundName={data.name}
+            codeType={activeTab === 'js' ? 'jsx' : 'tsx'}
+          />
+        </div>
+      </div>
+    </>
   );
 }

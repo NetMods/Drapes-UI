@@ -15,7 +15,6 @@ function assertMount(el: HTMLDivElement | null): asserts el is HTMLDivElement {
 /* ------------------------------------------------------------------ */
 export function GenerativeArtScene() {
   const mountRef = useRef<HTMLDivElement>(null);
-  const lightRef = useRef<THREE.PointLight | null>(null);
 
   useEffect(() => {
     const currentMount = mountRef.current;
@@ -43,13 +42,13 @@ export function GenerativeArtScene() {
     const material = new THREE.ShaderMaterial({
       uniforms: {
         time: { value: 0 },
-        pointLightPos: { value: new THREE.Vector3(0, 0, 5) },
-        color: { value: new THREE.Color('hsl(var(--sky-300))') },
+        // light position in VIEW space (camera-relative), updated each frame
+        lightPosition: { value: new THREE.Vector3(-2.5, 2.5, 1.5) },
       },
       vertexShader: /* glsl */ `
         uniform float time;
-        varying vec3 vNormal;
-        varying vec3 vPosition;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPosition;
 
         // ---- Perlin noise (unchanged) ----
         vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
@@ -100,31 +99,55 @@ export function GenerativeArtScene() {
           return 42.0 * dot( m*m, vec4( dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3) ) );
         }
 
+        // Same displacement as before: push each point along its sphere normal
+        vec3 displace(vec3 p) {
+          return p + normalize(p) * snoise(p * 2.0 + time * 0.5) * 0.2;
+        }
+
         void main() {
-          vNormal = normal;
-          vPosition = position;
-          float displacement = snoise(position * 2.0 + time * 0.5) * 0.2;
-          vec3 newPosition = position + normal * displacement;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(newPosition, 1.0);
+          vec3 displaced = displace(position);
+
+          // Recompute the normal of the *displaced* surface via finite differences
+          // so the ripples catch light correctly.
+          vec3 n = normalize(normal);
+          vec3 t = normalize(cross(n, abs(n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+          vec3 b = cross(n, t);
+          float e = 0.01;
+          vec3 dn = normalize(cross(displace(position + t * e) - displaced,
+                                    displace(position + b * e) - displaced));
+          if (dot(dn, n) < 0.0) dn = -dn;
+
+          // Everything in view space so shading stays fixed relative to the camera
+          // while the mesh rotates.
+          vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
+          vViewNormal = normalize(normalMatrix * dn);
+          vViewPosition = mvPosition.xyz;
+          gl_Position = projectionMatrix * mvPosition;
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform vec3 color;
-        uniform vec3 pointLightPosition;
-        varying vec3 vNormal;
-        varying vec3 vPosition;
+        uniform vec3 lightPosition;
+        varying vec3 vViewNormal;
+        varying vec3 vViewPosition;
 
         void main() {
-          vec3 normal = normalize(vNormal);
-          vec3 lightDir = normalize(pointLightPosition - vPosition);
-          float diffuse = max(dot(normal, lightDir), 0.0);
+          vec3 N = normalize(vViewNormal);
+          vec3 V = normalize(-vViewPosition);
+          vec3 L = normalize(lightPosition - vViewPosition);
+          vec3 H = normalize(L + V);
 
-          // Fresnel glow
-          float fresnel = 1.0 - dot(normal, vec3(0.0, 0.0, 1.0));
-          fresnel = pow(fresnel, 2.0);
+          float facing = dot(N, V);                       // >0 toward camera, <0 away
+          float rim = pow(1.0 - abs(facing), 2.5);        // bounded 0..1
+          float diffuse = max(dot(N, L), 0.0);
+          float spec = pow(max(dot(N, H), 0.0), 40.0);
 
-          vec3 finalColor = color * diffuse + color * fresnel * 0.5;
-          gl_FragColor = vec4(finalColor, 1.0);
+          float lum = 0.14 + diffuse * 0.42 + rim * 0.38 + spec * 0.3;
+
+          // Lines on the far side of the blob fade back instead of competing
+          float front = smoothstep(-0.35, 0.35, facing);
+          lum *= mix(0.3, 1.0, front);
+
+          gl_FragColor = vec4(vec3(clamp(lum, 0.0, 0.92)), 1.0);
         }
       `,
       wireframe: true,
@@ -134,15 +157,15 @@ export function GenerativeArtScene() {
     mesh.scale.set(1.3, 1.3, 1.3);
     scene.add(mesh);
 
-    const pointLight = new THREE.PointLight(0xffffff, 1, 100);
-    pointLight.position.set(0, 0, 5);
-    lightRef.current = pointLight;
-    scene.add(pointLight);
+    /* ---------- light (view space, eased toward mouse target) ---------- */
+    const lightCurrent = material.uniforms.lightPosition.value as THREE.Vector3;
+    const lightTarget = lightCurrent.clone();
 
     /* ---------- animation loop ---------- */
     let frameId: number;
     const animate = (time: number) => {
       material.uniforms.time.value = time * 0.0003;
+      lightCurrent.lerp(lightTarget, 0.05);
       mesh.rotation.y += 0.0005;
       mesh.rotation.x += 0.0002;
       renderer.render(scene, camera);
@@ -162,16 +185,8 @@ export function GenerativeArtScene() {
     const handleMouseMove = (e: MouseEvent) => {
       const x = (e.clientX / window.innerWidth) * 2 - 1;
       const y = -(e.clientY / window.innerHeight) * 2 + 1;
-
-      const vec = new THREE.Vector3(x, y, 0.5).unproject(camera);
-      const dir = vec.sub(camera.position).normalize();
-      const distance = -camera.position.z / dir.z;
-      const pos = camera.position.clone().add(dir.multiplyScalar(distance));
-
-      if (lightRef.current) {
-        lightRef.current.position.copy(pos);
-        material.uniforms.pointLightPos.value = pos;
-      }
+      // Keep the light in front of the blob (blob sits at view z = -3)
+      lightTarget.set(x * 4, y * 4, 1.5);
     };
     window.addEventListener('mousemove', handleMouseMove);
 

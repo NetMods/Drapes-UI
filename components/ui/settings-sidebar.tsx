@@ -1,15 +1,16 @@
 "use client";
-import { Drawer } from 'vaul';
-import { createContext, useState, ReactNode, ReactElement, useEffect, use } from 'react';
-import { XIcon, GearIcon, CodeIcon } from '@phosphor-icons/react';
-import { useMediaQuery } from '@/hooks/use-media-query';
+import { createContext, useState, ReactNode, ReactElement, useEffect, use, useCallback } from 'react';
+import { GearIcon, CodeIcon } from '@phosphor-icons/react';
 import { usePathname } from 'next/navigation';
+import { BlurSidebar, SidebarIconButton } from './blur-sidebar';
 
 interface SettingsSidebarContextType {
   isOpen: boolean;
   settingsComponent: ReactElement | null;
   codeSidebarOpener: (() => void) | null;
   openSettingsSidebar: (component: ReactElement, CodeSidebarHelper: () => void) => void;
+  /** Closes the sidebar if it is open, opens it otherwise. */
+  toggleSettingsSidebar: (component: ReactElement, CodeSidebarHelper: () => void) => void;
   closeSettingsSidebar: () => void;
 }
 
@@ -33,9 +34,14 @@ export function SettingsSidebarProvider({ children }: { children: ReactNode }) {
     setIsOpen(true);
   };
 
-  const closeSettingsSidebar = () => {
+  const closeSettingsSidebar = useCallback(() => {
     setIsOpen(false);
     setCodeSidebarOpener(null);
+  }, []);
+
+  const toggleSettingsSidebar = (component: ReactElement, CodeSidebarHelper: () => void) => {
+    if (isOpen) closeSettingsSidebar();
+    else openSettingsSidebar(component, CodeSidebarHelper);
   };
 
   return (
@@ -44,6 +50,7 @@ export function SettingsSidebarProvider({ children }: { children: ReactNode }) {
       settingsComponent,
       codeSidebarOpener,
       openSettingsSidebar,
+      toggleSettingsSidebar,
       closeSettingsSidebar
     }}>
       {children}
@@ -61,52 +68,37 @@ export function useSettingsSidebar() {
 
 export function SettingsSidebar() {
   const { isOpen, settingsComponent, closeSettingsSidebar, codeSidebarOpener } = useSettingsSidebar();
-  const { isMobile } = useMediaQuery()
+
   return (
-    <Drawer.Root
+    <BlurSidebar
+      id="settings"
       open={isOpen}
-      onOpenChange={(open) => !open && closeSettingsSidebar()}
-      direction={isMobile ? "bottom" : "left"}
+      onClose={closeSettingsSidebar}
+      side="left"
+      label="Settings"
+      closeLabel="Close settings"
+      widthClassName="[--panel-w:450px] xl:[--panel-w:max(450px,calc(25vw_-_50px))]"
+      title={
+        <span className='inline-flex items-center gap-1'>
+          <GearIcon />
+          Settings
+        </span>
+      }
+      actions={
+        codeSidebarOpener && (
+          <SidebarIconButton
+            aria-label="Show code"
+            onClick={() => {
+              codeSidebarOpener();
+              closeSettingsSidebar();
+            }}
+          >
+            <CodeIcon size={17} weight='bold' />
+          </SidebarIconButton>
+        )
+      }
     >
-      <Drawer.Portal>
-        <Drawer.Content
-          data-vaul-no-drag
-          className="bg-base-content/5 border border-base-content/20 z-300 shadow backdrop-blur-3xl flex flex-col outline-0
-          sm:rounded-r-[10px] h-2/3 max-sm:rounded-t-[10px] sm:h-full max-sm:min-w-[300px] max-sm:w-full sm:min-w-[500px] xl:w-1/4 
-          fixed bottom-0 left-0 text-base-content scrollbar"
-        >
-          <div className="p-4 rounded-t-[10px] flex-1 overflow-y-auto">
-            <Drawer.Title className="font-medium mb-4 flex justify-between items-center">
-              <span className='text-3xl sm:text-4xl font-serif inline-flex justify-center items-center gap-1'>
-                <GearIcon />
-                Settings
-              </span>
-              <div className="flex items-center gap-2">
-                {codeSidebarOpener && (
-                  <button
-                    onClick={() => {
-                      codeSidebarOpener();
-                      closeSettingsSidebar();
-                    }}
-                    className="text-white cursor-pointer p-1 rounded-lg bg-base-content/20 border border-base-content/20 transition-colors hover:bg-base-content/30"
-                  >
-                    <CodeIcon size={17} weight='bold' />
-                  </button>
-                )}
-                <button
-                  onClick={closeSettingsSidebar}
-                  className="text-white cursor-pointer p-1 rounded-lg bg-base-content/20 border border-base-content/20 transition-colors hover:bg-base-content/30"
-                >
-                  <XIcon size={17} weight='bold' />
-                </button>
-              </div>
-            </Drawer.Title>
-            <div className="mt-4">
-              {settingsComponent}
-            </div>
-          </div>
-        </Drawer.Content>
-      </Drawer.Portal>
-    </Drawer.Root>
+      {settingsComponent}
+    </BlurSidebar>
   );
 }

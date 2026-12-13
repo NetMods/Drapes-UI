@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/components/layout/command-palette";
 import { CommandPaletteContextProvider } from "@/components/layout/command-palette/context";
 import Script from "next/script";
+import { GLASS_DETECT_SCRIPT } from "@/lib/liquid-glass/filter";
 
 export const metadata: Metadata = {
   title: "Drapes UI – Beautiful Animated Canvas Backgrounds for Your Website",
@@ -80,8 +81,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: static detection script, must run before paint
+          dangerouslySetInnerHTML={{ __html: GLASS_DETECT_SCRIPT }}
+        />
         <meta name="apple-mobile-web-app-title" content="DrapesUI" />
         <Script
           src="https://www.googletagmanager.com/gtag/js?id=G-BSYPXYRCXJ"
@@ -108,11 +113,9 @@ export default function RootLayout({
           className="inset-0 z-0 fixed"
         />
         <div
-          aria-hidden='true'
-          className="relative z-10 min-h-screen overflow-hidden"
+          className="relative z-10 min-h-screen overflow-clip"
           style={{
             background: "rgba(255, 255, 255, 0.05)",
-            backdropFilter: "blur(35px)",
             borderTop: "2px solid rgba(255, 255, 255, 0.1)",
             boxShadow: "0 0 80px rgba(0, 0, 0, 0.25)",
           }}

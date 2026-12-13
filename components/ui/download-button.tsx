@@ -28,18 +28,18 @@ export const DownloadButton = ({ label, description, url, filename }: DownloadBu
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between text-xs w-full font-mono">
-        <label className="capitalize text-base-content/80 inline-flex justify-center items-center gap-1">
+      <div className="flex items-center justify-between text-xs w-full font-sans">
+        <label className="font-semibold capitalize text-base-content/80 lowdpi:text-base-content/90 inline-flex justify-center items-center gap-1">
           {label}
           <Tooltip description={description || ""} />
         </label>
         <button
           type="button"
           onClick={handleDownload}
-          className="flex items-center gap-2 h-8 px-3 bg-base-100/10 border border-base-content/10 rounded-lg text-base-content/80 hover:bg-base-content/20 transition-colors cursor-pointer"
+          className="lg-inset flex items-center gap-2 h-8 px-3 rounded-lg text-base-content/80 hover:bg-base-content/20 transition-colors cursor-pointer"
         >
           <DownloadSimpleIcon weight="bold" size={14} />
-          <span className="text-xs">Download Sprite</span>
+          <span className="text-xs font-medium">Download Sprite</span>
         </button>
       </div>
     </div>

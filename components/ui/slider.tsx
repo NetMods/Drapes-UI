@@ -167,8 +167,8 @@ export const RangeSlider = ({ label, min, max, step, onChange, value, descriptio
 
   return (
     <div>
-      <div className="flex justify-between items-center z-10 text-base-content/80 text-xs font-mono mb-2 pr-2" >
-        <span className="flex justify-center items-center gap-1">
+      <div className="flex justify-between items-center z-10 text-base-content/80 lowdpi:text-base-content/90 text-xs font-sans mb-2 pr-2" >
+        <span className="flex justify-center items-center gap-1 font-semibold">
           {label}
           <Tooltip description={description || ""} />
         </span>
@@ -181,20 +181,20 @@ export const RangeSlider = ({ label, min, max, step, onChange, value, descriptio
         </button>
       </div>
       <div
-        className="flex group h-10 w-full bg-base-100/10 border border-base-content/10 justify-end px-3 
+        className="lg-inset flex group h-9 w-full justify-end px-3
         items-center text-base-content/70 rounded-lg select-none relative overflow-hidden max-w-full"
         ref={containerRef}
       >
         <div
-          className="h-10 bg-base-content/20 w-0 absolute left-0 rounded-r-lg"
+          className="h-full bg-base-content/20 w-0 absolute left-0 rounded-r-lg"
           ref={sliderRef}
         />
         <div
-          className="absolute h-5 bg-base-content/50 rounded-full group-hover:bg-base-content/80 transitiona-all ease-linear"
+          className="absolute h-4.5 bg-base-content/50 rounded-full group-hover:bg-base-content/80 transitiona-all ease-linear"
           style={{ width: "2px" }}
           ref={markerRef}
         />
-        <span className="hidden z-10 pointer-events-none text-base-content/80 text-xs font-mono"> {label} </span>
+        <span className="hidden z-10 pointer-events-none text-base-content/80 text-xs font-sans"> {label} </span>
         <div
           className="group-hover:text-base-content font-mono text-[0.8rem] z-10 flex flex-col items-center justify-center transitiona-all ease-linear"
           ref={valueRef}

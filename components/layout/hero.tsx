@@ -1,6 +1,7 @@
 import { GithubLogoIcon } from "@phosphor-icons/react/dist/ssr"
 import { Matter } from "./blob"
 import { cn } from "@/lib/utils"
+import { GradientButton } from "@/components/ui/gradient-button"
 
 export async function HeroSection() {
   const isDev = process.env.NODE_ENV === 'development'
@@ -32,18 +33,15 @@ export async function HeroSection() {
             isDev && "justify-center"
           )}
         >
-          <a
-            className={cn(
-              "font-sans font-semibold inline-flex gap-2 items-center cursor-pointer p-2 rounded-xl transition-all ease-linear",
-              "border border-white/15 bg-base-content/5 hover:bg-base-100/10 text-base-content/70 shadow-sm shadow-white/70"
-            )}
+          <GradientButton
+            className="font-sans font-semibold"
             href="https://github.com/Netmods/Drapes-ui"
             target="_blank"
             rel="noopener noreferrer"
           >
             <GithubLogoIcon size={20} weight="bold" />
             Contribute Here
-          </a>
+          </GradientButton>
         </div>
       </div>
 

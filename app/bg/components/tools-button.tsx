@@ -14,6 +14,7 @@ import {
   type RecordingController,
   startCanvasRecording,
 } from "@/lib/utils";
+import { LiquidGlass } from "@/components/ui/liquid-glass";
 
 interface ToolButtonProps {
   className?: string;
@@ -152,6 +153,10 @@ const ToolButton = ({
     },
   ];
 
+  // Desktop: the menu items are frosted popovers. Mobile: the whole tool row
+  // sits inside the title bar, so it uses inset (no nested backdrop).
+  const itemPreset = mobile ? "inset" : "popover";
+
   return (
     <div
       className={cn(
@@ -160,14 +165,17 @@ const ToolButton = ({
       )}
     >
       {leftTools.map((item, index) => (
-        <button
+        <LiquidGlass
+          as="button"
+          preset={itemPreset}
+          press
           type="button"
           key={item.label}
           onClick={item.onClick}
           disabled={item.disabled}
           title={item.label}
           className={cn(
-            "p-2 rounded-md cursor-pointer hover:bg-white/10 backdrop-blur-lg text-base-content/70 transition-all duration-200",
+            "p-2 rounded-full cursor-pointer text-base-content/70 transition-all duration-200",
             isOpen
               ? "opacity-100 scale-100 mr-2"
               : "opacity-0 scale-0 w-0 pointer-events-none",
@@ -180,14 +188,19 @@ const ToolButton = ({
           }}
         >
           <item.icon weight="duotone" size={23} />
-        </button>
+        </LiquidGlass>
       ))}
 
-      <button
+      <LiquidGlass
+        as="button"
+        preset={mobile ? "inset" : "button"}
+        press
         type="button"
         onClick={() => setIsOpen(!isOpen)}
+        aria-label={isOpen ? "Close tools" : "Open tools"}
+        aria-expanded={isOpen}
         className={cn(
-          "p-2 rounded-md cursor-pointer hover:bg-white/10 backdrop-blur-lg text-base-content/70 transition-all duration-200",
+          "p-2 rounded-full cursor-pointer text-base-content/70 transition-all duration-200",
           isOpen && "rotate-90",
         )}
       >
@@ -196,16 +209,19 @@ const ToolButton = ({
         ) : (
           <WrenchIcon weight="duotone" size={23} />
         )}
-      </button>
+      </LiquidGlass>
 
       {rightTools.map((item, index) => (
-        <button
+        <LiquidGlass
+          as="button"
+          preset={itemPreset}
+          press
           type="button"
           key={item.label}
           onClick={item.onClick}
           title={item.label}
           className={cn(
-            "flex items-center gap-2 rounded-md cursor-pointer hover:bg-white/10 backdrop-blur-lg transition-all duration-200",
+            "flex items-center gap-2 rounded-full cursor-pointer transition-all duration-200",
             isOpen
               ? "opacity-100 scale-100 ml-2 px-2 py-2"
               : "opacity-0 scale-0 w-0 pointer-events-none",
@@ -225,7 +241,7 @@ const ToolButton = ({
               {formatRecordingTime(recordingElapsedMs)}
             </span>
           )}
-        </button>
+        </LiquidGlass>
       ))}
     </div>
   );

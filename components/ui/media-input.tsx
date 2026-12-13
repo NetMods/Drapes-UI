@@ -109,13 +109,15 @@ export const MediaInput = ({
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between w-full font-mono">
-        <label className="text-xs capitalize text-base-content/80 inline-flex justify-between items-center gap-1 group">
+      <div className="flex items-center justify-between w-full font-sans">
+        <label className="text-xs font-semibold capitalize text-base-content/80 lowdpi:text-base-content/90 inline-flex justify-between items-center gap-1 group">
           {label}
           <Tooltip description={description || ""} />
         </label>
 
-        <div className='flex gap-1'>
+        {/* Same width as the selects and text inputs; with a file, the
+            upload button shrinks to make room for the clear button */}
+        <div className='flex gap-1 w-[170px]'>
           <input
             ref={fileInputRef}
             type="file"
@@ -128,8 +130,8 @@ export const MediaInput = ({
           <button
             type="button"
             onClick={handleButtonClick}
-            className="flex items-center justify-center gap-2 h-8 px-5.5 bg-base-100/10
-                   border border-base-content/15 rounded-lg text-xs font-mono
+            className="lg-inset flex flex-1 min-w-0 items-center justify-center gap-2 h-8 px-3
+                   rounded-lg text-xs font-sans font-medium
                    text-base-content/70 hover:bg-base-content/20 hover:text-base-content
                    transition-colors"
           >
@@ -145,8 +147,8 @@ export const MediaInput = ({
             <button
               type="button"
               onClick={handleClear}
-              className="size-8 flex items-center justify-center bg-base-100/10
-                     border border-base-content/15 rounded-lg
+              className="lg-inset size-8 flex items-center justify-center
+                     rounded-lg
                      text-base-content/60 hover:text-base-content hover:bg-base-content/20
                      transition-colors"
               aria-label="Clear uploaded file"

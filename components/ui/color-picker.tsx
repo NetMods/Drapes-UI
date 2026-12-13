@@ -193,7 +193,7 @@ const ColorPicker = ({
   return (
     <div className="w-full">
       <div className="flex items-center justify-between w-full">
-        <label className="font-mono text-xs capitalize text-base-content/80 inline-flex justify-center items-center gap-1 group">
+        <label className="font-sans text-xs font-semibold capitalize text-base-content/80 lowdpi:text-base-content/90 inline-flex justify-center items-center gap-1 group">
           {label}
           <Tooltip description={description || ""} />
         </label>
@@ -229,6 +229,8 @@ const ColorPicker = ({
               <motion.div
                 ref={flowerRef}
                 key="flower"
+                // Part of the settings sidebar, though portaled out of it
+                data-sidebar-keep
                 initial={{ scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0, opacity: 0, transition: { duration: 0.15 } }}

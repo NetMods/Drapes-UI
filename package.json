@@ -21,8 +21,7 @@
     "react-dom": "19.2.0",
     "sucrase": "^3.35.1",
     "tailwindcss": "^4.1.17",
-    "three": "^0.181.2",
-    "vaul": "^1.1.2"
+    "three": "^0.181.2"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.0",

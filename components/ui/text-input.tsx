@@ -34,9 +34,9 @@ export const TextInput = ({
 
   return (
     <div className="w-full">
-      <div className="flex items-center justify-between text-xs w-full font-mono">
+      <div className="flex items-center justify-between text-xs w-full font-sans">
         <div className="relative inline-block group">
-          <label className="capitalize text-base-content/80 inline-flex justify-center items-center gap-1 cursor-help">
+          <label className="font-semibold capitalize text-base-content/80 lowdpi:text-base-content/90 inline-flex justify-center items-center gap-1 cursor-help">
             {label}
             <Tooltip description={description || ""} />
           </label>
@@ -48,13 +48,14 @@ export const TextInput = ({
             onChange={handleChange}
             placeholder={placeholder}
             maxLength={maxLength}
-            className="h-8 px-3 bg-base-100/10 border border-base-content/10 rounded-lg text-xs font-mono text-base-content/80 placeholder:text-base-content/30 hover:bg-base-content/10 focus:outline-none focus:border-base-content/30 transition-colors min-w-[170px]"
+            // Keeps a border: an <input> can't render the inset's ::before rim
+            className="lg-inset h-8 px-3 border border-base-content/10 rounded-lg text-xs font-sans text-base-content/80 placeholder:text-base-content/30 hover:bg-base-content/10 focus:outline-none focus:border-base-content/30 transition-colors min-w-[170px]"
           />
           {onReset && effectiveValue !== "" && (
             <button
               type="button"
               onClick={onReset}
-              className="text-base-content/40 hover:text-base-content/80 transition-colors text-[10px] font-mono"
+              className="text-base-content/40 hover:text-base-content/80 transition-colors text-[10px] lowdpi:text-[11px] font-sans"
             >
               reset
             </button>
@@ -62,7 +63,7 @@ export const TextInput = ({
         </div>
       </div>
       <div className="flex justify-end mt-1">
-        <span className="text-[10px] font-mono text-base-content/30">
+        <span className="text-[10px] lowdpi:text-[11px] font-mono text-base-content/30 lowdpi:text-base-content/45">
           {effectiveValue.length}/{maxLength}
         </span>
       </div>
