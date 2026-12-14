@@ -502,6 +502,9 @@ const HalftoneStudio = ({
         video.removeAttribute('src');
         video.load();
       }
+
+      // A load that finishes after the source changed must not replace it
+      return () => { img.onload = null; };
     }
 
     if (mediaType === 'video' && source && video) {

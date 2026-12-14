@@ -28,7 +28,23 @@ interface Control {
 }
 
 export const ControlPanel = ({ controls }: { controls: Control[] }) => {
-  const { props: values, updateProp } = useBackgroundProps();
+  const { props: values, updateProp, updateProps } = useBackgroundProps();
+
+  // A media input's default depends on its media type (an image file can't
+  // play as a video), so a change of type also resets the source to that
+  // type's default, in the same update: in two, the background would get
+  // one render with the new type and the old source
+  const setMediaType = (control: Control, value: unknown) => {
+    const media = controls.find(
+      (c) => c.type === "media-input" && c.mediaTypeKey === control.key,
+    );
+    if (!media) return updateProp(control.key, value);
+    const source = value === "video" ? media.defaultVideo : media.defaultImage;
+    updateProps({
+      [control.key]: value,
+      [media.key]: source ?? media.defaultValue,
+    });
+  };
 
   // One Control Center tile per kind of control; empty kinds get no tile
   const groups = [
@@ -86,6 +102,7 @@ export const ControlPanel = ({ controls }: { controls: Control[] }) => {
           <Select
             key={control.key}
             {...safeProps}
+            onChange={(v: any) => setMediaType(control, v)}
             options={control.options ?? []}
           />
         );
@@ -129,8 +146,6 @@ export const ControlPanel = ({ controls }: { controls: Control[] }) => {
             {...safeProps}
             mediaType={mediaType}
             defaultValue={currentDefault}
-            defaultImage={control.defaultImage}
-            defaultVideo={control.defaultVideo}
           />
         );
 

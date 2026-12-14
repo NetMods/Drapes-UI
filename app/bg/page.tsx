@@ -20,13 +20,15 @@ export default function Page() {
   const currentId = id ? parseInt(id, 10) : 0
   const entry = registry.get(String(currentId));
 
-  const { setProps } = useBackgroundProps();
+  const { resetProps } = useBackgroundProps();
 
+  // Claim the props for this background; on leaving it, drop them so the
+  // next one never starts from them (and its uploads are freed)
   useEffect(() => {
-    if (entry?.config.defaultProps) {
-      setProps(entry.config.defaultProps);
-    }
-  }, [currentId, entry, setProps]);
+    if (!entry?.config.defaultProps) return;
+    resetProps(currentId, entry.config.defaultProps);
+    return () => resetProps(null, {});
+  }, [currentId, entry, resetProps]);
 
   if (!currentId || !entry) {
     return (
@@ -46,7 +48,11 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
   const totalBackground = registry.getSize()
   const { config, component: Component } = entry;
 
-  const { props } = useBackgroundProps();
+  // Until the reset above has run, the stored props are still the previous
+  // background's: all media backgrounds share `mediaType` and `source`, so
+  // rendering with them would load the previous upload into this one
+  const { props: storedProps, ownerId } = useBackgroundProps();
+  const props = ownerId === currentId ? storedProps : config.defaultProps;
   const propsRef = useRef(props);
   const [isRecording, setIsRecording] = useState(false);
   const stopRecordingRef = useRef<(() => void) | null>(null);
@@ -92,8 +98,8 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
     id: currentId,
     name: config.name,
     usage: config.code.usage,
-    // Right after a switch the props still hold the previous background's
-    // values; they are about to reset to the defaults rawUsage is built from
+    // Right after a switch the props are this background's defaults, which
+    // rawUsage is built from
     rawUsage: fresh ? config.code.rawUsage : generateUsageCode(),
     js: config.code.jsx,
     ts: config.code.tsx,
@@ -102,7 +108,7 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
   })
 
   const handleSettingSidebar = () => {
-    const controlpanel = <ControlPanel controls={config.controls} />
+    const controlpanel = <ControlPanel key={currentId} controls={config.controls} />
     openSettingsSidebar(controlpanel, handleCodeSidebar)
   }
 
@@ -115,7 +121,8 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
   // plain open handlers above.
   const handleSettingButton = () => {
     closeCodeSidebar()
-    toggleSettingsSidebar(<ControlPanel controls={config.controls} />, handleCodeSidebar)
+    // Keyed by background so no control keeps state from the previous one
+    toggleSettingsSidebar(<ControlPanel key={currentId} controls={config.controls} />, handleCodeSidebar)
   }
 
   const handleCodeButton = () => {

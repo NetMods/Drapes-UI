@@ -42,6 +42,9 @@ export const GLASS_PRESETS = {
   palette: { ...BASE, scale: 160, blur: 4, bezel: 24 },
   // Select dropdown, tooltip, tools menu: CSS frost only, for legibility
   popover: { ...BASE, refract: false },
+  // Notifications: dense like the popover (heavy blur, dark tint) so the
+  // text reads over any background, but with the bending rim on top
+  toast: { ...BASE, scale: 130, blur: 14, bezel: 14, chroma: 4 },
   // Chips/indicators/inputs inside a bar or tile: no backdrop at all
   inset: { ...BASE, refract: false },
 } satisfies Record<string, GlassOptics>;

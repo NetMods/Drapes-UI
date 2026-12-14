@@ -207,12 +207,17 @@ body {
    * kept just above invisible, so the bent edges define the shape. Same
    * tint frosted and refracting (see the refract override below), so the
    * two modes match. */
+  /* The drop shadow stays under the tile: tiles sit in the sidebars' scroll
+   * area, which clips 7px past their sides (its padding), so a shadow that
+   * spread further sideways was cut there into a dark band ending in a hard
+   * vertical line. The big layer's negative spread pulls its sides in to
+   * 6px (18px blur - 12px), while it still reaches 16px below. */
   .lg[data-lg="tile"] {
     --lg-tint: 0.1;
     --lg-rim: 0.12;
-    --lg-drop: 0 1px 2px rgb(0 0 0 / 0.1), 0 8px 24px rgb(0 0 0 / 0.12);
-    -webkit-backdrop-filter: blur(3px) saturate(160%) brightness(1.1);
-    backdrop-filter: blur(3px) saturate(160%) brightness(1.1);
+    --lg-drop: 0 1px 2px rgb(0 0 0 / 0.1), 0 10px 18px -12px rgb(0 0 0 / 0.3);
+    -webkit-backdrop-filter: blur(3px) saturate(160%);
+    backdrop-filter: blur(3px) saturate(160%);
   }
 
   .lg[data-lg="palette"] {
@@ -239,6 +244,17 @@ body {
     background: rgb(255 255 255 / 0.14);
   }
 
+  /* Notifications: the popover's density (heavy blur, dark tint, tight
+   * outline) with a gradient rim, which the refraction bends. Rendered
+   * straight into <body> by the Toaster, so the blur sees the page. */
+  .lg[data-lg="toast"] {
+    --lg-tint: 0.62;
+    --lg-rim: 0.4;
+    --lg-drop: 0 0 0 0.5px rgb(0 0 0 / 0.55), 0 12px 32px rgb(0 0 0 / 0.4);
+    -webkit-backdrop-filter: blur(40px) saturate(200%);
+    backdrop-filter: blur(40px) saturate(200%);
+  }
+
   /* ── Refraction (Chromium only) ──
    * The component sets data-lg-refract and the inline --lg-filter only in
    * refract mode, once it has built a displacement filter for its size, so
@@ -257,6 +273,11 @@ body {
   /* The palette holds a lot of text: keep most of its tint */
   .lg[data-lg-refract][data-lg="palette"] {
     --lg-tint-scale: 0.8;
+  }
+
+  /* Toasts stay dense while refracting: only the rim should change */
+  .lg[data-lg-refract][data-lg="toast"] {
+    --lg-tint-scale: 0.95;
   }
 
   /* Tiles are already nearly clear: keep their tint as is, so a tile looks
@@ -564,4 +585,50 @@ body {
       transform: translateY(0)
     }
   }
+}
+
+/* ── Notifications (components/ui/toaster.tsx) ──
+ * Unlayered, to beat sonner's own runtime styles. Sonner fades the toast
+ * <li> itself, but an ancestor with opacity < 1 becomes the backdrop root
+ * of the glass inside: for the length of every fade the glass would blur
+ * nothing and look clear, then snap to frosted. So the <li> stays opaque
+ * and the same fades run on the glass, whose own opacity is harmless. */
+.drapes-toaster [data-sonner-toast] {
+  width: var(--width);
+  opacity: 1 !important;
+}
+
+@media (max-width: 600px) {
+  .drapes-toaster [data-sonner-toast] {
+    width: calc(100% - var(--mobile-offset-left) * 2);
+  }
+}
+
+.drapes-toaster [data-sonner-toast] > .lg {
+  opacity: 0;
+  transition: opacity 400ms;
+}
+
+.drapes-toaster [data-sonner-toast][data-mounted="true"] > .lg {
+  opacity: 1;
+}
+
+.drapes-toaster [data-sonner-toast][data-removed="true"] > .lg,
+.drapes-toaster [data-sonner-toast][data-visible="false"] > .lg {
+  opacity: 0;
+}
+
+.drapes-toaster [data-sonner-toast][data-swipe-out="true"] > .lg {
+  opacity: 0;
+  transition-duration: 200ms;
+}
+
+/* Collapsed stack: the toasts behind the front one take its height (the
+ * glass is h-full) and show as blank glass edges, their text hidden */
+.drapes-toaster [data-sonner-toast] > .lg > * {
+  transition: opacity 200ms;
+}
+
+.drapes-toaster [data-sonner-toast][data-expanded="false"][data-front="false"] > .lg > * {
+  opacity: 0;
 }

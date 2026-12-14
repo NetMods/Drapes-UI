@@ -482,12 +482,14 @@ const AsciiStudio = ({
   // 4. Source Handling
   useEffect(() => {
     const video = videoRef.current;
+    let cancelled = false;
 
     if (mediaType === "image" && source) {
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.src = source;
       img.onload = () => {
+        if (cancelled) return;
         imageRef.current = img;
         // Trigger a redraw after image loads
         renderFnRef.current?.();
@@ -501,6 +503,8 @@ const AsciiStudio = ({
       video.play().catch(e => console.log("Autoplay prevented:", e));
     }
 
+    // A load that finishes after the source changed must not replace it
+    return () => { cancelled = true; };
   }, [source, mediaType]);
 
   return (

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { UploadIcon, XIcon } from "@phosphor-icons/react";
+import { checkMedia } from '@/lib/media-check';
 import { Tooltip } from './tooltip';
+import { notify } from './toaster';
 
 interface MediaInputProps {
   label: string;
@@ -9,9 +11,13 @@ interface MediaInputProps {
   mediaType: 'image' | 'video';
   defaultValue: string;
   description?: string;
-  defaultImage?: string;
-  defaultVideo?: string;
 }
+
+// File names of uploads, by their blob: URL. Kept outside the component,
+// which unmounts whenever the settings sidebar closes, while the upload
+// stays on the background. The URLs themselves are freed by the background
+// props store once nothing uses them.
+const uploadNames = new Map<string, string>();
 
 export const MediaInput = ({
   label,
@@ -20,75 +26,56 @@ export const MediaInput = ({
   mediaType,
   defaultValue,
   description,
-  defaultImage,
-  defaultVideo
 }: MediaInputProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const objectUrlRef = useRef<string | null>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
-  const prevMediaTypeRef = useRef<'image' | 'video'>(mediaType);
 
+  // An upload is whatever the value says, not local state, so it survives
+  // the sidebar closing and never outlives a reset of the value
   const effectiveValue = value !== undefined ? value : defaultValue;
-  const isCustomFile = fileName !== null;
+  const isCustomFile = effectiveValue.startsWith('blob:');
+  const fileName = isCustomFile ? (uploadNames.get(effectiveValue) ?? `Custom ${mediaType}`) : null;
 
-  // Cleanup object URL on unmount or when value changes
-  useEffect(() => {
-    return () => {
-      if (objectUrlRef.current) {
-        URL.revokeObjectURL(objectUrlRef.current);
-        objectUrlRef.current = null;
-      }
-    };
-  }, []);
+  // A file is checked before it is used, which takes a moment (decoding).
+  // Each check gets a number; a newer pick, a clear, a change of media type
+  // or the panel unmounting (closing the sidebar, switching background)
+  // moves it on, and a check that finishes after that is dropped, so it
+  // can never land on a different type or background
+  const checkIdRef = useRef(0);
+  const [checking, setChecking] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-runs on mediaType only to drop a pending check
+  useEffect(() => () => {
+    checkIdRef.current++;
+    setChecking(false);
+  }, [mediaType]);
 
-  // Handle mediaType changes - switch to appropriate default
-  useEffect(() => {
-    if (prevMediaTypeRef.current !== mediaType) {
-      // Clear custom file when media type changes since image files can't play as video and vice versa
-      if (isCustomFile) {
-        if (objectUrlRef.current) {
-          URL.revokeObjectURL(objectUrlRef.current);
-          objectUrlRef.current = null;
-        }
-        setFileName(null);
-        if (fileInputRef.current) {
-          fileInputRef.current.value = '';
-        }
-      }
-      const newDefault = mediaType === 'image' ? defaultImage : defaultVideo;
-      if (newDefault) {
-        onChange(newDefault);
-      }
-    }
-    prevMediaTypeRef.current = mediaType;
-  }, [mediaType, isCustomFile, defaultImage, defaultVideo, onChange]);
-
-  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    // Emptied so that choosing the same file again still fires a change
+    event.target.value = '';
     if (!file) return;
 
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
+    const checkId = ++checkIdRef.current;
+    setChecking(true);
+    const result = await checkMedia(file, mediaType);
+    if (checkId !== checkIdRef.current) {
+      if (result.ok) URL.revokeObjectURL(result.url);
+      return;
     }
+    setChecking(false);
 
-    const objectUrl = URL.createObjectURL(file);
-    objectUrlRef.current = objectUrl;
-    setFileName(file.name);
-    onChange(objectUrl);
+    // Rejected: whatever was showing stays
+    if (!result.ok) {
+      notify.error(result.title, { description: result.description });
+      return;
+    }
+    uploadNames.set(result.url, file.name);
+    onChange(result.url);
   };
 
   const handleClear = () => {
-    if (objectUrlRef.current) {
-      URL.revokeObjectURL(objectUrlRef.current);
-      objectUrlRef.current = null;
-    }
-
-    setFileName(null);
+    checkIdRef.current++;
+    setChecking(false);
     onChange(defaultValue);
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
   };
 
   const handleButtonClick = () => {
@@ -130,13 +117,16 @@ export const MediaInput = ({
           <button
             type="button"
             onClick={handleButtonClick}
+            disabled={checking}
             className="lg-inset flex flex-1 min-w-0 items-center justify-center gap-2 h-8 px-3
                    rounded-lg text-xs font-sans font-medium
                    text-base-content/70 hover:bg-base-content/20 hover:text-base-content
                    transition-colors"
           >
             <UploadIcon size={16} weight="bold" />
-            {isCustomFile ? (
+            {checking ? (
+              <span>Checking…</span>
+            ) : fileName !== null ? (
               <span className="truncate">{truncateFileName(fileName)}</span>
             ) : (
               <span>Upload {mediaType}</span>

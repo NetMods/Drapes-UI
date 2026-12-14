@@ -574,11 +574,14 @@ const DitherStudio = ({
 
   useEffect(() => {
     const video = videoRef.current;
+    let cancelled = false;
 
     if (mediaType === 'image' && source) {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => {
+        // A load that finishes after the source changed must not replace it
+        if (cancelled) return;
         imageRef.current = img;
         draw();
       };
@@ -606,6 +609,7 @@ const DitherStudio = ({
     window.addEventListener('resize', handleResize);
 
     return () => {
+      cancelled = true;
       if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
       window.removeEventListener('resize', handleResize);
     };

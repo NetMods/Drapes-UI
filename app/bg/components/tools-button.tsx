@@ -1,7 +1,9 @@
 import {
   CameraIcon,
   PlayIcon,
+  RecordIcon,
   StopCircleIcon,
+  VideoCameraIcon,
   WrenchIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -15,6 +17,7 @@ import {
   startCanvasRecording,
 } from "@/lib/utils";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
+import { notify } from "@/components/ui/toaster";
 
 interface ToolButtonProps {
   className?: string;
@@ -91,8 +94,10 @@ const ToolButton = ({
       format: "png",
     });
 
-    if (!result.success) {
-      console.error("Screenshot failed:", result.error);
+    if (result.success) {
+      notify.success("Screenshot saved", { description: `${filename}.png`, icon: CameraIcon });
+    } else {
+      notify.error("Screenshot failed", { description: result.error });
     }
   };
 
@@ -102,7 +107,9 @@ const ToolButton = ({
     } else {
       const { supported, reason } = isRecordingSupported();
       if (!supported) {
-        window.alert(reason ?? "Recording is not supported in this browser.");
+        notify.error("Can't record here", {
+          description: reason ?? "Recording is not supported in this browser.",
+        });
         return;
       }
 
@@ -116,12 +123,18 @@ const ToolButton = ({
           maxDuration: maxRecordingDuration,
           filename,
         },
+        // Runs however the recording ends (stop button, time limit, switch
+        // of background), once the file download has been triggered
         () => {
           recordingStartTimeRef.current = null;
           setRecordingElapsedMs(0);
           setIsRecording(false);
           onRecordingStateChange?.(false);
           recorderRef.current = null;
+          notify.success("Recording saved", {
+            description: `${filename}.webm`,
+            icon: VideoCameraIcon,
+          });
         },
       );
 
@@ -131,6 +144,15 @@ const ToolButton = ({
         setRecordingElapsedMs(0);
         setIsRecording(true);
         onRecordingStateChange?.(true);
+        notify.info("Recording started", {
+          description: `Stops on its own after ${Math.round(maxRecordingDuration / 1000)}s.`,
+          icon: RecordIcon,
+          iconClassName: "text-red-400",
+        });
+      } else {
+        notify.error("Couldn't start recording", {
+          description: "No background canvas was found on the page.",
+        });
       }
     }
   };

@@ -6,6 +6,7 @@ import { SettingsSidebar, SettingsSidebarProvider } from "@/components/ui/settin
 import { BackgroundProvider } from "@/lib/background-context";
 import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/components/layout/command-palette";
+import { Toaster } from "@/components/ui/toaster";
 import { CommandPaletteContextProvider } from "@/components/layout/command-palette/context";
 import Script from "next/script";
 import { GLASS_DETECT_SCRIPT } from "@/lib/liquid-glass/filter";
@@ -137,6 +138,8 @@ export default function RootLayout({
             </BackgroundProvider>
           </CommandPaletteContextProvider>
         </div>
+        {/* Outside the page wrapper's stacking context, above the sidebars */}
+        <Toaster />
       </body>
     </html>
   );

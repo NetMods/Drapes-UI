@@ -5,6 +5,7 @@ import { MouseEvent, useEffect, useState } from "react"
 import { BundledLanguage, codeToHtml } from 'shiki';
 import { analytics } from '@/lib/analytics';
 import { LiquidGlass } from './liquid-glass';
+import { notify } from './toaster';
 
 type Props = {
   htmlCode: string;
@@ -35,12 +36,17 @@ export default function Code({ htmlCode, code, filename, dynamic, language, type
   const copyData = (e: MouseEvent<HTMLButtonElement>, raw?: boolean) => {
     const button = e.currentTarget;
     button.classList.add('clicked');
+    const copied = (title: string) => () =>
+      notify.success(title, { icon: ClipboardTextIcon });
+    const blocked = () =>
+      notify.error("Couldn't copy", { description: "The browser blocked access to the clipboard." });
+
     if (!raw && raw === undefined) {
-      navigator.clipboard.writeText(code)
+      navigator.clipboard.writeText(code).then(copied("Code copied"), blocked)
     } else {
       const domain = process.env.NODE_ENV === "production" ? "drapes.cc" : "localhost:3000"
       const rawURL = `http://${domain}/api/v1/raw?id=${id}&type=${type}`
-      navigator.clipboard.writeText(rawURL)
+      navigator.clipboard.writeText(rawURL).then(copied("Raw URL copied"), blocked)
     }
 
     // Track the copy event

@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BackgroundCard } from "../ui/card";
 import { LiquidGlass } from "../ui/liquid-glass";
+import { notify } from "../ui/toaster";
 import { StarIcon } from "@phosphor-icons/react";
 import {
   animate,
@@ -39,6 +40,15 @@ export const Collections = () => {
     setFavourite((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
+
+    // Starring is confirmed; unstarring stays silent
+    if (!isRemoving && background) {
+      notify.success(`Starred ${background.config.name}`, {
+        description: "Find it under Your Favourites.",
+        icon: StarIcon,
+        iconClassName: "text-amber-300",
+      });
+    }
   };
 
   backgrounds = useMemo(() => {
