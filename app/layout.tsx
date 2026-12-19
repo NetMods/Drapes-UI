@@ -10,6 +10,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { CommandPaletteContextProvider } from "@/components/layout/command-palette/context";
 import Script from "next/script";
 import { GLASS_DETECT_SCRIPT } from "@/lib/liquid-glass/filter";
+import ChristmasSnow from "@/components/ui/christmas-snow";
 
 export const metadata: Metadata = {
   title: "Drapes UI – Beautiful Animated Canvas Backgrounds for Your Website",
@@ -140,6 +141,8 @@ export default function RootLayout({
         </div>
         {/* Outside the page wrapper's stacking context, above the sidebars */}
         <Toaster />
+        {/* Seasonal snowfall overlay: pointer-events none, above page content */}
+        <ChristmasSnow />
       </body>
     </html>
   );

@@ -198,6 +198,8 @@ const TabSection = ({
         // Same soft rim as the /bg controls: dimmer than the navbar (0.5),
         // which stays the main highlight
         className="lg-rim-soft flex w-full max-w-xl mb-10 p-1 rounded-[13px] font-sans select-none"
+        // Collects falling snow on its top edge (see ChristmasSnow), max pile 8px
+        data-snow-surface="8"
       >
         <TabThumb index={activeTab === "all" ? 0 : 1} />
 
