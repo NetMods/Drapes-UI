@@ -81,7 +81,11 @@ export const BackgroundCard = ({
   };
 
   return (
-    <div className="select-none h-fit bg-base-content/10 p-2 rounded-[24px] ring-1 ring-base-content/20 overflow-hidden relative">
+    <div
+      className="select-none h-fit bg-base-content/10 p-2 rounded-[24px] ring-1 ring-base-content/20 overflow-hidden relative"
+      // Falling snow passes behind the card (see ChristmasSnow)
+      data-snow-occluder
+    >
       <div
         className={cn(
           "aspect-square shrink-0 size-72 md:size-[385px] relative overflow-hidden",

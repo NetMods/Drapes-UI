@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * Site-wide Christmas snowfall overlay.
+ * Christmas snowfall layer (rendered on the home page only).
  *
  * - Canvas 2D, fake 3D: every flake has a depth `z` (0 = far, 1 = near) that drives
  *   size, blur, opacity, fall speed and how strongly it reacts to the cursor.
@@ -13,6 +13,8 @@ import { useEffect, useRef, useState } from "react";
  * - Near flakes settle into soft piles: along the bottom of the viewport, and on top of
  *   any element marked `data-snow-surface` (value = max pile height in px, default 8).
  *   Sweeping the cursor across a pile brushes the snow off as loose flakes.
+ * - Falling flakes pass *behind* any element marked `data-snow-occluder`: they are
+ *   erased over its box each frame. Piles are still drawn in front.
  * - pointer-events: none, so it never blocks the site. Disabled under prefers-reduced-motion.
  */
 
@@ -512,8 +514,37 @@ const ChristmasSnow = () => {
         surfaces.delete(el);
       }
     };
-    scanSurfaces();
-    const scanTimer = window.setInterval(scanSurfaces, 1000);
+    // Elements the falling flakes pass behind (the background cards)
+    let occluders: { el: HTMLElement; radius: number }[] = [];
+    const scanOccluders = () => {
+      occluders = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-snow-occluder]"),
+        (el) => ({
+          el,
+          radius:
+            Number.parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0,
+        }),
+      );
+    };
+    const scan = () => {
+      scanSurfaces();
+      scanOccluders();
+    };
+    scan();
+    const scanTimer = window.setInterval(scan, 1000);
+
+    /** Erase flakes over every on-screen occluder (ctx in CSS px) */
+    const cutOccluders = () => {
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.beginPath();
+      for (const o of occluders) {
+        const r = o.el.getBoundingClientRect();
+        if (r.width === 0 || r.bottom < 0 || r.top > h) continue;
+        ctx.roundRect(r.left, r.top, r.width, r.height, o.radius);
+      }
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+    };
 
     const measureSurfaces = () => {
       for (const [el, s] of surfaces) {
@@ -562,8 +593,6 @@ const ChristmasSnow = () => {
     );
     // Far flakes first, so near ones draw on top. z is kept on respawn, so this order holds.
     flakes.sort((a, b) => a.z - b.z);
-    let nearStart = flakes.findIndex((f) => f.z > NEAR_Z);
-    if (nearStart < 0) nearStart = flakes.length;
     const debris: Flake[] = [];
 
     // Pointer state, in CSS px
@@ -778,14 +807,13 @@ const ChristmasSnow = () => {
         if (s.visible && s.layer) drawLayer(s.layer, s.pile, dpr);
       }
 
-      // Far flakes, then the bottom drift, then near flakes in front of it
-      for (let i = 0; i < nearStart; i++) drawFlake(flakes[i]);
-      ctx.globalAlpha = 1;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ground.pile.draw(ctx, 0, h);
-      for (let i = nearStart; i < flakes.length; i++) drawFlake(flakes[i]);
+      // Flakes (far to near), cut out behind the cards, then the bottom drift on top
+      for (const f of flakes) drawFlake(f);
       for (const f of debris) drawFlake(f);
       ctx.globalAlpha = 1;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cutOccluders();
+      ground.pile.draw(ctx, 0, h);
 
       raf = requestAnimationFrame(frame);
     };
