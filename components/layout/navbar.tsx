@@ -43,7 +43,7 @@ const nextTwitterIndex = () => {
   try {
     const stored = Number(window.localStorage.getItem(TWITTER_INDEX_KEY));
     if (Number.isInteger(stored)) index = stored;
-  } catch {}
+  } catch { }
   // Guards a hand-edited or stale value
   index = Math.abs(index) % TWITTER_PROFILES.length;
 
@@ -51,7 +51,7 @@ const nextTwitterIndex = () => {
   memoryTwitterIndex = next;
   try {
     window.localStorage.setItem(TWITTER_INDEX_KEY, String(next));
-  } catch {}
+  } catch { }
   return index;
 };
 
@@ -88,9 +88,10 @@ export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
           className="nav-spot-rim pointer-events-none absolute inset-0 rounded-[inherit] opacity-0 transition-opacity duration-300 group-data-[spot=on]/spot:opacity-100 group-data-[spot=on]/spot:duration-150"
         />
 
-        <div className="relative flex justify-between text-md md:text-xl items-center">
+        <div className="relative flex justify-between text-md md:text-2xl items-center">
           <div className="flex items-center justify-center gap-3 text-white">
-            <Image src={"/logo-white.svg"} alt="logo" width={20} height={20} />
+            {/* <Image src={"/logo-white.svg"} alt="logo" width={20} height={20} /> */}
+            <Image src={"/logo-white-xmas.svg"} alt="logo" width={40} height={40} />
             Drapes UI
           </div>
 
