@@ -6,14 +6,12 @@ import {
   XLogoIcon,
 } from "@phosphor-icons/react/dist/ssr";
 import Image from "next/image";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useRef } from "react";
 import { useCommandPalette } from "./command-palette/context";
 import { cn } from "@/lib/utils";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
-import {
-  ChristmasLights,
-  type LightVariant,
-} from "@/components/ui/christmas-lights";
+import { ChristmasLights } from "@/components/ui/christmas-lights";
+import { useLightsControls } from "@/hooks/use-lights-controls";
 
 interface NavbarProps {
   initialStars?: number;
@@ -62,7 +60,7 @@ const nextTwitterIndex = () => {
 export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
   const { toggleOpen } = useCommandPalette();
   const spotlight = useSpotlight();
-  const lightsVariant = useLightsVariantToggle();
+  const lights = useLightsControls();
 
   const handleTwitterLink = () => {
     const link = TWITTER_PROFILES[nextTwitterIndex()];
@@ -76,8 +74,10 @@ export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
     >
       {/* The wrapper carries the hide-on-pin slide, so the lights leave with the bar */}
       <ChristmasLights
+        // The coil ignores sides: it wraps the whole bar
         sides={["bottom"]}
-        variant={lightsVariant}
+        variant={lights.mode}
+        twinkle={lights.twinkle}
         className={cn(
           "w-full max-w-200 mx-auto",
           "transition-[translate,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
@@ -208,29 +208,4 @@ function useSpotlight() {
       onPointerCancel: () => show(false),
     },
   };
-}
-
-/**
- * TEMPORARY (testing only, remove later): press "L" to flip the navbar lights
- * between a straight wire and drooping swags. Ignored while typing in a field.
- */
-function useLightsVariantToggle() {
-  const [variant, setVariant] = useState<LightVariant>("straight");
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "l" || e.metaKey || e.ctrlKey || e.altKey) {
-        return;
-      }
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, [contenteditable='true']")) {
-        return;
-      }
-      setVariant((v) => (v === "straight" ? "swag" : "straight"));
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  return variant;
 }

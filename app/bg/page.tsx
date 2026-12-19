@@ -11,6 +11,8 @@ import { useBackgroundProps } from '@/lib/background-context';
 import { SettingsButton, LeftButton, RightButton, CodeButton, MobileControls } from './components'
 import ToolButton from './components/tools-button';
 import { LiquidGlass } from '@/components/ui/liquid-glass';
+import { ChristmasLights } from '@/components/ui/christmas-lights';
+import { useLightsControls } from '@/hooks/use-lights-controls';
 import { LAYER, TopLayer } from '@/components/ui/top-layer';
 import { useCommandPalette } from '@/components/layout/command-palette/context';
 
@@ -56,6 +58,7 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
   const propsRef = useRef(props);
   const [isRecording, setIsRecording] = useState(false);
   const stopRecordingRef = useRef<(() => void) | null>(null);
+  const lights = useLightsControls();
 
   useEffect(() => { propsRef.current = props; }, [props]);
 
@@ -147,6 +150,12 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
 
         {/* Mobile title bar; on desktop it lives in the TopLayer below */}
         <div className="flex flex-1 items-center justify-start sm:hidden">
+          <ChristmasLights
+            sides={["bottom"]}
+            variant={lights.mode}
+            twinkle={lights.twinkle}
+            className="w-full"
+          >
           <LiquidGlass
             preset="bar"
             className="lg-rim-soft rounded-2xl px-2 py-1 font-sans text-xl w-full whitespace-nowrap flex justify-between items-center gap-2"
@@ -161,6 +170,7 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
               onRegisterStop={(fn) => { stopRecordingRef.current = fn; }}
             />
           </LiquidGlass>
+          </ChristmasLights>
         </div>
 
         <CodeButton action={handleCodeButton} className='max-sm:hidden' />
@@ -176,14 +186,20 @@ function BackgroundView({ currentId, entry }: { currentId: number; entry: Backgr
           style={{ zIndex: isPaletteOpen ? LAYER.underPalette : LAYER.toolbar }}
         >
           <LeftButton action={handleLeft} isDisabled={currentId === 1} className='pointer-events-auto p-2' />
-          <LiquidGlass
-            preset="bar"
-            className="pointer-events-auto lg-rim-soft p-2 px-4 rounded-full font-sans text-xl md:min-w-60 whitespace-nowrap flex justify-center items-center"
+          <ChristmasLights
+            sides={["bottom"]}
+            variant={lights.mode}
+            twinkle={lights.twinkle}
           >
-            <span className="min-w-0 truncate font-semibold">
-              {config.name}
-            </span>
-          </LiquidGlass>
+            <LiquidGlass
+              preset="bar"
+              className="pointer-events-auto lg-rim-soft p-2 px-4 rounded-full font-sans text-xl md:min-w-60 whitespace-nowrap flex justify-center items-center"
+            >
+              <span className="min-w-0 truncate font-semibold">
+                {config.name}
+              </span>
+            </LiquidGlass>
+          </ChristmasLights>
           <RightButton action={handleRight} isDisabled={currentId === totalBackground} className='pointer-events-auto p-2' />
         </div>
       </TopLayer>
