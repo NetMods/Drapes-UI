@@ -15,6 +15,10 @@ import { useEffect, useRef, useState } from "react";
  *   Sweeping the cursor across a pile brushes the snow off as loose flakes.
  * - Falling flakes pass *behind* any element marked `data-snow-occluder`: they are
  *   erased over its box each frame. Piles are still drawn in front.
+ * - Scrolling: flakes follow a share of the scroll by depth (parallax). The bottom drift
+ *   stretches with the scroll, ripples and is shaken loose as powder; piles only collect
+ *   again once the page has been still for `SCROLL_IDLE` seconds.
+ * - A shared, slowly varying wind with occasional gusts carries all flakes together.
  * - pointer-events: none, so it never blocks the site. Runs regardless of prefers-reduced-motion.
  */
 
@@ -50,6 +54,42 @@ const BRUSH_RADIUS = 18; // px of pile the cursor sweeps per pass
 const BRUSH_MIN_SPEED = 80; // px/s: hovering still doesn't knock snow off
 const BRUSH_PER_FLAKE = 1.4; // pile height (summed px) turned into one loose flake
 const MAX_DEBRIS = 40;
+
+const SCROLL_IDLE = 0.45; // s the page must be still before piles collect again
+const PARALLAX_FAR = 0.08; // share of the scroll distance far flakes follow
+const PARALLAX_NEAR = 0.4; // ...and near flakes
+const SCROLL_MAX_STEP = 140; // px per frame the effects respond to (anchor jumps are clamped)
+const ERODE_PER_PX = 0.0016; // share of the drift shaken loose per px scrolled
+const STRETCH_PER_SPEED = 0.00035; // drift stretch per px/s of scroll (up = taller, down = squashed)
+const STRETCH_UP_MAX = 0.55;
+const STRETCH_DOWN_MAX = 0.45;
+const RIPPLE_PER_SPEED = 0.0025; // ripple height in px per px/s of scroll
+const RIPPLE_MAX = 3.5;
+
+const POWDER_PER = 1.1; // summed pile height (px) turned into one puff of powder
+const MAX_POWDER_DESKTOP = 180;
+const MAX_POWDER_MOBILE = 90;
+const POWDER_GRAVITY = 240; // px/s²; with drag it floats down at under 200 px/s
+const POWDER_PARALLAX = 0.3;
+
+const WIND_BASE = 10; // px/s, the steady drift
+const WIND_GUST = 38; // px/s on top, at the peak of a gust
+
+const GLINT_RATE = 1.6; // new glints per second on the drift
+const MAX_GLINTS = 6;
+
+type Powder = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  alpha: number;
+  age: number;
+  life: number;
+};
+
+type Glint = { i: number; age: number; life: number; size: number };
 
 type Flake = {
   x: number;
@@ -89,6 +129,11 @@ class Pile {
   private scratch = new Float32Array(0);
   /** Per-column max height: lumpy noise profile, tapering to 0 over rounded corners */
   private cap = new Float32Array(0);
+  /** Column x and the element's own top-edge dip there: only change with the width */
+  private xs = new Float32Array(0);
+  private baseOff = new Float32Array(0);
+  /** Heights as last drawn (after stretch and ripple), read by the glints */
+  disp = new Float32Array(0);
   width = -1;
   total = 0;
   /** Three octaves of sine noise, random per pile: [wavelength px, weight, phase] */
@@ -123,11 +168,16 @@ class Pile {
       this.h = next;
       this.scratch = new Float32Array(cols);
       this.cap = new Float32Array(cols);
+      this.xs = new Float32Array(cols);
+      this.baseOff = new Float32Array(cols);
+      this.disp = new Float32Array(cols);
     }
     this.width = width;
     const taper = this.radius * 1.2;
     for (let i = 0; i < cols; i++) {
       const x = Math.min(i * SNOW_COL, width);
+      this.xs[i] = x;
+      this.baseOff[i] = this.baseAt(x);
       const edge = Math.min(x, width - x);
       const edgeFade = taper > 0 ? smoothstep(0, taper, edge) : 1;
       this.cap[i] = this.max * edgeFade * (0.45 + 0.55 * this.lump(x));
@@ -185,6 +235,21 @@ class Pile {
     return removed;
   }
 
+  /** Shake a share of the snow loose in uneven patches; what came off is added to `out` per column */
+  erode(fraction: number, phase: number, out: Float32Array) {
+    const h = this.h;
+    for (let i = 0; i < h.length; i++) {
+      if (h[i] <= 0) continue;
+      // Two slow sines that shift with `phase`, so clumps come off rather than an even layer
+      const patch =
+        0.5 +
+        0.5 * Math.sin(i * 0.17 + phase) * Math.cos(i * 0.043 - phase * 0.7);
+      const take = h[i] * Math.min(1, fraction * (0.3 + 1.4 * patch));
+      h[i] -= take;
+      out[i] += take;
+    }
+  }
+
   update(dt: number) {
     const n = this.h.length;
     const h = this.h;
@@ -210,38 +275,54 @@ class Pile {
     this.total = total;
   }
 
-  draw(ctx: CanvasRenderingContext2D, left: number, baseY: number) {
-    if (this.total < 0.5) return;
+  /**
+   * `stretch` scales the pile's height (the drift bouncing as the page scrolls);
+   * `waveAmp`/`wavePhase` run a ripple along it. Both only change how it's drawn.
+   */
+  draw(
+    ctx: CanvasRenderingContext2D,
+    left: number,
+    baseY: number,
+    stretch = 1,
+    waveAmp = 0,
+    wavePhase = 0,
+  ) {
     const n = this.h.length;
-    const h = this.h;
-    const w = this.width;
-    const xs = new Float32Array(n);
-    const base = new Float32Array(n);
+    const { h, xs, baseOff, disp } = this;
     for (let i = 0; i < n; i++) {
-      xs[i] = Math.min(i * SNOW_COL, w);
-      base[i] = baseY + this.baseAt(xs[i]);
+      // The ripple only moves snow that's there, so bare stretches stay flat
+      const wave =
+        waveAmp > 0
+          ? Math.sin(xs[i] * 0.05 + wavePhase) * waveAmp * Math.min(1, h[i] / 3)
+          : 0;
+      const v = h[i] * stretch + wave;
+      disp[i] = v > 0 ? v : 0;
     }
+    if (this.total < 0.5) return;
+
+    const topY = (i: number) => baseY + baseOff[i] - disp[i];
 
     // Smooth contour through the snow's top, run from column a to b
     const traceTop = (a: number, b: number, start: boolean) => {
-      if (start) ctx.moveTo(left + xs[a], base[a] - h[a]);
-      else ctx.lineTo(left + xs[a], base[a] - h[a]);
+      if (start) ctx.moveTo(left + xs[a], topY(a));
+      else ctx.lineTo(left + xs[a], topY(a));
       for (let i = a + 1; i < b; i++) {
         ctx.quadraticCurveTo(
           left + xs[i],
-          base[i] - h[i],
+          topY(i),
           left + (xs[i] + xs[i + 1]) / 2,
-          (base[i] - h[i] + base[i + 1] - h[i + 1]) / 2,
+          (topY(i) + topY(i + 1)) / 2,
         );
       }
-      ctx.lineTo(left + xs[b], base[b] - h[b]);
+      ctx.lineTo(left + xs[b], topY(b));
     };
 
     // Fill between the snow's top and the element's own (curved) top edge, so the
     // pile hugs the rounded corners and bare stretches have zero area: no flat bar
     ctx.beginPath();
     traceTop(0, n - 1, true);
-    for (let i = n - 1; i >= 0; i--) ctx.lineTo(left + xs[i], base[i]);
+    for (let i = n - 1; i >= 0; i--)
+      ctx.lineTo(left + xs[i], baseY + baseOff[i]);
     ctx.closePath();
 
     const grad = ctx.createLinearGradient(0, baseY - this.max, 0, baseY);
@@ -254,7 +335,7 @@ class Pile {
     ctx.beginPath();
     let runStart = -1;
     for (let i = 0; i <= n; i++) {
-      const snowy = i < n && h[i] > 0.4;
+      const snowy = i < n && disp[i] > 0.4;
       if (snowy && runStart < 0) runStart = i;
       if (!snowy && runStart >= 0) {
         if (i - 1 > runStart) traceTop(runStart, i - 1, true);
@@ -290,6 +371,8 @@ type PileLayer = {
   cssW: number;
   cssH: number;
   dpr: number;
+  /** Already cleared with no snow on it: skip redrawing until snow lands */
+  empty: boolean;
 };
 
 /** Room around the pile inside its layer canvas, for the rim stroke */
@@ -315,10 +398,16 @@ function attachLayer(
     zIndex: "2",
   });
   el.appendChild(canvas);
-  return { canvas, ctx, radius, cssW: 0, cssH: 0, dpr: 0 };
+  return { canvas, ctx, radius, cssW: 0, cssH: 0, dpr: 0, empty: false };
 }
 
 function drawLayer(layer: PileLayer, pile: Pile, dpr: number) {
+  if (pile.total < 0.5) {
+    if (layer.empty) return;
+    layer.empty = true;
+  } else {
+    layer.empty = false;
+  }
   // Tall enough to hold the pile plus the drop of the rounded corners
   const cssW = Math.ceil(pile.width + LAYER_PAD * 2);
   const cssH = Math.ceil(pile.max + LAYER_PAD + layer.radius + 2);
@@ -438,6 +527,32 @@ function buildSprites(): HTMLCanvasElement[][] {
   return sprites;
 }
 
+const DOT_SIZE = 16;
+
+/** Soft round puff for powder kicked off the drift */
+function buildDot(): HTMLCanvasElement {
+  const c = document.createElement("canvas");
+  c.width = c.height = DOT_SIZE;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    const r = DOT_SIZE / 2;
+    const grad = ctx.createRadialGradient(r, r, 0, r, r, r);
+    grad.addColorStop(0, "rgba(248, 252, 255, 1)");
+    grad.addColorStop(0.45, "rgba(225, 240, 255, 0.65)");
+    grad.addColorStop(1, "rgba(200, 225, 255, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, DOT_SIZE, DOT_SIZE);
+  }
+  return c;
+}
+
+/** Shared wind, px/s: a slow drift that swings side to side, plus occasional gusts */
+function windAt(t: number) {
+  const drift = Math.sin(t * 0.11) * 0.6 + Math.sin(t * 0.047 + 1.7) * 0.4;
+  const gust = Math.max(0, Math.sin(t * 0.063 + 0.4)) ** 4;
+  return drift * WIND_BASE + gust * WIND_GUST * (Math.sign(drift) || 1);
+}
+
 const ChristmasSnow = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [enabled, setEnabled] = useState(false);
@@ -460,6 +575,8 @@ const ChristmasSnow = () => {
 
     const sprites = buildSprites();
     if (sprites.length === 0) return;
+    const dot = buildDot();
+    const maxPowder = isMobile ? MAX_POWDER_MOBILE : MAX_POWDER_DESKTOP;
 
     let w = 0;
     let h = 0;
@@ -694,6 +811,142 @@ const ChristmasSnow = () => {
     let last = performance.now();
     let time = 0;
     let pSpeed = 0;
+    let wind = 0;
+
+    // Scroll state. `scrollDelta` is this frame's clamped movement (px, + = down the page)
+    let lastScrollY = window.scrollY;
+    let lastScrollAt = Number.NEGATIVE_INFINITY;
+    let scrollDelta = 0;
+    let scrollV = 0; // smoothed, px/s
+    let collecting = true;
+
+    // The drift's scroll response: a spring on its height, plus a ripple
+    let stretch = 1;
+    let stretchV = 0;
+    let rippleAmp = 0;
+    let ripplePhase = 0;
+
+    const powder: Powder[] = [];
+    /** Snow shaken off the drift per column, not yet turned into powder */
+    let groundLoose = new Float32Array(0);
+    const glints: Glint[] = [];
+
+    const emitPowder = () => {
+      const pile = ground.pile;
+      if (groundLoose.length !== pile.h.length) {
+        groundLoose = new Float32Array(pile.h.length);
+        return;
+      }
+      for (let i = 0; i < groundLoose.length; i++) {
+        while (groundLoose[i] >= POWDER_PER) {
+          if (powder.length >= maxPowder) {
+            groundLoose[i] = 0;
+            break;
+          }
+          groundLoose[i] -= POWDER_PER;
+          powder.push({
+            x: Math.min(i * SNOW_COL, w) + rand(-1.5, 1.5),
+            y: h - pile.h[i] * stretch - rand(0, 2),
+            vx: rand(-45, 45) + wind * 0.8,
+            // A puff upward, harder the faster the scroll. Parallax then carries it on up
+            // when scrolling down, or pulls it back down when scrolling up.
+            vy:
+              -rand(50, 150) -
+              Math.min(Math.abs(scrollV) * rand(0.06, 0.16), 260),
+            size: rand(1.4, 3.6),
+            alpha: rand(0.55, 0.95),
+            age: 0,
+            life: rand(0.9, 1.9),
+          });
+        }
+      }
+    };
+
+    const stepPowder = (dt: number) => {
+      const drag = Math.exp(-dt * 1.4);
+      for (let i = powder.length - 1; i >= 0; i--) {
+        const p = powder[i];
+        p.vy += POWDER_GRAVITY * dt;
+        p.vx *= drag;
+        p.vy *= drag;
+        p.x += (p.vx + wind * 0.5) * dt;
+        p.y += p.vy * dt - scrollDelta * POWDER_PARALLAX;
+        p.age += dt;
+        if (p.age >= p.life || p.y > h + 10) {
+          powder[i] = powder[powder.length - 1];
+          powder.pop();
+        }
+      }
+    };
+
+    const drawPowder = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const p of powder) {
+        const t = p.age / p.life;
+        ctx.globalAlpha = p.alpha * (1 - t * t);
+        const s = p.size * dpr;
+        ctx.drawImage(dot, p.x * dpr - s, p.y * dpr - s, s * 2, s * 2);
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    /** Tiny sparkles that come and go on the deeper parts of the drift */
+    const stepGlints = (dt: number) => {
+      const disp = ground.pile.disp;
+      if (
+        glints.length < MAX_GLINTS &&
+        Math.random() < GLINT_RATE * dt &&
+        disp.length
+      ) {
+        const i = Math.floor(Math.random() * disp.length);
+        if (disp[i] > 2.5) {
+          glints.push({
+            i,
+            age: 0,
+            life: rand(0.6, 1.3),
+            size: rand(2.5, 4.5),
+          });
+        }
+      }
+      for (let k = glints.length - 1; k >= 0; k--) {
+        const g = glints[k];
+        g.age += dt;
+        // Gone with the snow under it
+        if (g.age >= g.life || g.i >= disp.length || disp[g.i] < 1.5) {
+          glints[k] = glints[glints.length - 1];
+          glints.pop();
+        }
+      }
+    };
+
+    const drawGlints = () => {
+      if (glints.length === 0) return;
+      const disp = ground.pile.disp;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalCompositeOperation = "lighter";
+      ctx.lineCap = "round";
+      ctx.lineWidth = 0.9;
+      for (const g of glints) {
+        const a = Math.sin((Math.PI * g.age) / g.life) ** 2;
+        const x = Math.min(g.i * SNOW_COL, w);
+        const y = h - disp[g.i] + 1.5;
+        const s = g.size * a;
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = "rgba(225, 242, 255, 1)";
+        ctx.beginPath();
+        ctx.moveTo(x - s, y);
+        ctx.lineTo(x + s, y);
+        ctx.moveTo(x, y - s * 1.3);
+        ctx.lineTo(x, y + s * 1.3);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(255, 255, 255, 1)";
+        ctx.beginPath();
+        ctx.arc(x, y, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "source-over";
+    };
 
     /** Move one flake; returns false when it should leave the scene (landed / fell out). */
     const step = (f: Flake, dt: number): boolean => {
@@ -734,8 +987,11 @@ const ChristmasSnow = () => {
       }
 
       const sway = Math.sin(time * f.swayFreq + f.swayPhase) * f.swayAmp;
-      f.x += (sway + f.vx) * dt;
-      f.y += (f.fall + f.vy) * dt;
+      // Far flakes feel less wind and less scroll: both read as depth
+      const gust = wind * (0.35 + 0.65 * f.z);
+      const lift = scrollDelta * lerp(PARALLAX_FAR, PARALLAX_NEAR, f.z);
+      f.x += (sway + f.vx + gust) * dt;
+      f.y += (f.fall + f.vy) * dt - lift;
 
       f.spin += f.spinSpeed * dt;
       f.tilt += f.tiltSpeed * dt;
@@ -745,25 +1001,36 @@ const ChristmasSnow = () => {
       if (f.x < -30) f.x += w + 60;
       else if (f.x > w + 30) f.x -= w + 60;
       if (f.y < -80) {
-        f.y = -80;
-        if (f.vy < 0) f.vy = 0;
-      }
-
-      // Brushed-off debris skips element piles, or it would land right back
-      if (f.catchable && !f.debris) {
-        for (const s of surfaces.values()) {
-          if (s.visible && touches(f, s)) {
-            s.pile.deposit(f.x - s.left, f.size * DEPOSIT_SURFACE);
-            return false;
-          }
+        if (lift > 0 && !f.debris) {
+          // Scrolled past the top: come back in from below, as more sky scrolls into view
+          f.y += h + 120;
+          f.x = rand(-10, w + 10);
+        } else {
+          f.y = -80;
+          if (f.vy < 0) f.vy = 0;
         }
       }
-      // Near flakes land on the bottom drift; far ones fall "behind" it
-      if (f.z > NEAR_Z && touches(f, ground)) {
-        ground.pile.deposit(f.x, f.size * DEPOSIT_GROUND);
-        return false;
+
+      // Nothing settles while the page is moving
+      if (collecting) {
+        // Brushed-off debris skips element piles, or it would land right back
+        if (f.catchable && !f.debris) {
+          for (const s of surfaces.values()) {
+            if (s.visible && touches(f, s)) {
+              s.pile.deposit(f.x - s.left, f.size * DEPOSIT_SURFACE);
+              return false;
+            }
+          }
+        }
+        // Near flakes land on the bottom drift; far ones fall "behind" it
+        if (f.z > NEAR_Z && touches(f, ground)) {
+          ground.pile.deposit(f.x, f.size * DEPOSIT_GROUND);
+          return false;
+        }
       }
-      return f.y <= h + 30;
+      // Below the screen: gone, unless the scroll is carrying it back up into view
+      if (f.y > h + 30) return lift > 0 && !f.debris && f.y < h + 60;
+      return true;
     };
 
     const frame = (now: number) => {
@@ -777,6 +1044,46 @@ const ChristmasSnow = () => {
       pointer.vx *= pDecay;
       pointer.vy *= pDecay;
       pSpeed = Math.hypot(pointer.vx, pointer.vy);
+      wind = windAt(time);
+
+      // Scroll: how far the page moved this frame (clamped, so anchor jumps don't explode)
+      const scrollY = window.scrollY;
+      const rawDelta = scrollY - lastScrollY;
+      lastScrollY = scrollY;
+      if (rawDelta !== 0) lastScrollAt = time;
+      scrollDelta = Math.max(
+        -SCROLL_MAX_STEP,
+        Math.min(SCROLL_MAX_STEP, rawDelta),
+      );
+      if (dt > 0)
+        scrollV = lerp(scrollV, scrollDelta / dt, 1 - Math.exp(-dt * 10));
+      collecting = time - lastScrollAt > SCROLL_IDLE;
+
+      // Drift: stretches up while scrolling down (dragged along with the page), squashes
+      // while scrolling up, and wobbles back to rest on an underdamped spring
+      const stretchTarget =
+        1 +
+        Math.max(
+          -STRETCH_DOWN_MAX,
+          Math.min(STRETCH_UP_MAX, scrollV * STRETCH_PER_SPEED),
+        );
+      stretchV += ((stretchTarget - stretch) * 160 - stretchV * 9) * dt;
+      stretch += stretchV * dt;
+      rippleAmp = Math.max(
+        rippleAmp * Math.exp(-dt * 3),
+        Math.min(RIPPLE_MAX, Math.abs(scrollV) * RIPPLE_PER_SPEED),
+      );
+      ripplePhase += dt * 7;
+
+      // Scrolling shakes the drift loose into powder
+      if (scrollDelta !== 0 && ground.pile.total > 0.5) {
+        if (groundLoose.length === ground.pile.h.length) {
+          const fraction = 1 - Math.exp(-Math.abs(scrollDelta) * ERODE_PER_PX);
+          ground.pile.erode(fraction, time * 1.3, groundLoose);
+        }
+      }
+      emitPowder();
+      stepPowder(dt);
 
       measureSurfaces();
       if (pointer.active && pSpeed > BRUSH_MIN_SPEED) {
@@ -811,7 +1118,10 @@ const ChristmasSnow = () => {
       ctx.globalAlpha = 1;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cutOccluders();
-      ground.pile.draw(ctx, 0, h);
+      ground.pile.draw(ctx, 0, h, stretch, rippleAmp, ripplePhase);
+      stepGlints(dt);
+      drawGlints();
+      drawPowder();
 
       raf = requestAnimationFrame(frame);
     };
