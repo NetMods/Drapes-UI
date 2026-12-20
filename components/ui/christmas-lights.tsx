@@ -2,6 +2,7 @@
 
 import {
   type CSSProperties,
+  Fragment,
   type ReactNode,
   useEffect,
   useId,
@@ -120,7 +121,10 @@ function pageRotation<T>(key: string, list: readonly T[]) {
   return { use, step };
 }
 
-const patternRotation = pageRotation("christmas-lights-rotation", LIGHT_PATTERNS);
+const patternRotation = pageRotation(
+  "christmas-lights-rotation",
+  LIGHT_PATTERNS,
+);
 const layoutRotation = pageRotation("christmas-lights-layout", LIGHT_LAYOUTS);
 const usePagePattern = patternRotation.use;
 const usePageLayout = layoutRotation.use;
@@ -226,6 +230,8 @@ type Layout = {
   backBulbs: Bulb[];
   /** Hooks the wire hangs from (front only) */
   pins: Point[];
+  /** The element's corner radius, clamped */
+  r?: number;
 };
 
 const emptyLayout = (w: number, h: number): Layout => ({
@@ -308,7 +314,8 @@ function buildCoil(
   const at = (phi: number) => {
     let u = (phi - Math.PI) / turn;
     // Hand-wound: uneven pitch (still monotonic) and slightly baggy wraps
-    if (loose) u += (0.55 / (2 * Math.PI * k)) * Math.sin(2 * Math.PI * k * u + 1.3);
+    if (loose)
+      u += (0.55 / (2 * Math.PI * k)) * Math.sin(2 * Math.PI * k * u + 1.3);
     const x = x0 + u * span;
     const bag = loose ? 1 + 0.12 * (0.5 + 0.5 * Math.sin(phi * 0.37 + 2)) : 1;
     return { x, y: cy + (half(x) + COIL_PAD) * bag * slab(phi) };
@@ -548,45 +555,122 @@ const readRadius = (el: HTMLElement) => {
 const useIsoLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
+/** Opacity levels per blink pattern: [pattern, keyframes name, [selector, opacity][]]. */
+const LEVELS: [LightPattern, string, [string, number][]][] = [
+  [
+    "chase",
+    "xl-chase",
+    [
+      ["0%", 1],
+      ["66.6%", 0.08],
+      ["100%", 1],
+    ],
+  ],
+  [
+    "twinkle",
+    "xl-twinkle",
+    [
+      ["0%,100%", 1],
+      ["45%,55%", 0.12],
+    ],
+  ],
+  [
+    "breathe",
+    "xl-breathe",
+    [
+      ["0%,100%", 1],
+      ["50%", 0.22],
+    ],
+  ],
+  [
+    "wave",
+    "xl-wave",
+    [
+      ["0%", 0.12],
+      ["5%", 1],
+      ["30%,100%", 0.12],
+    ],
+  ],
+  [
+    "fill",
+    "xl-fill",
+    [
+      ["0%", 0.08],
+      ["3%,50%", 1],
+      ["53%,100%", 0.08],
+    ],
+  ],
+  [
+    "alternate",
+    "xl-alt",
+    [
+      ["0%", 1],
+      ["50%", 0.08],
+    ],
+  ],
+];
+
+// Each pattern's keyframes, plus two twins:
+// `-s` also scales, so a dimming halo pulls in as well as fading;
+// `-g` drops to nothing below half brightness, so glints vanish on an off bulb.
+const LEVEL_KEYFRAMES = LEVELS.map(([p, name, frames]) => {
+  const kf = (suffix: string, body: (o: number) => string) =>
+    `@keyframes ${name}${suffix}{${frames.map(([at, o]) => `${at}{${body(o)}}`).join("")}}`;
+  return [
+    kf("", (o) => `opacity:${o}`),
+    kf("-s", (o) => `opacity:${o};scale:${(0.4 + 0.6 * o).toFixed(2)}`),
+    kf("-g", (o) => `opacity:${o < 0.5 ? 0 : o}`),
+    `.xl-p-${p} .xl-halo-lit{animation-name:${name}-s}`,
+    `.xl-p-${p} .xl-glint-lit{animation-name:${name}-g}`,
+  ].join("");
+}).join("\n");
+
 // Per-bulb vars: --xl-tw/--xl-twd (random duration/delay), --xl-pos (0–1 along
-// the string), --xl-hd (color-cycle offset). data-phase = index % 3, data-parity = index % 2.
+// the string), --xl-hd (color-cycle offset), --xl-fd/--xl-fdl (flicker timing),
+// --xl-gd (glint delay). data-phase = index % 3, data-parity = index % 2.
 const STYLES = `
 .xl-p-chase .xl-lit{animation:xl-chase var(--xl-speed,1.8s) steps(1,end) infinite}
 .xl-p-chase .xl-lit[data-phase="1"]{animation-delay:calc(var(--xl-speed,1.8s) / -3)}
 .xl-p-chase .xl-lit[data-phase="2"]{animation-delay:calc(var(--xl-speed,1.8s) / -1.5)}
-@keyframes xl-chase{0%{opacity:1}66.6%{opacity:.08}100%{opacity:1}}
-
 .xl-p-twinkle .xl-lit{animation:xl-twinkle var(--xl-tw,1.6s) ease-in-out var(--xl-twd,0s) infinite}
-@keyframes xl-twinkle{0%,100%{opacity:1}45%,55%{opacity:.12}}
-
 .xl-p-breathe .xl-lit{animation:xl-breathe 3.6s ease-in-out calc(var(--xl-pos,0) * -3.6s) infinite}
-@keyframes xl-breathe{0%,100%{opacity:1}50%{opacity:.22}}
-
 .xl-p-wave .xl-lit{animation:xl-wave 2.6s linear calc((var(--xl-pos,0) - 1) * 2.6s) infinite}
-@keyframes xl-wave{0%{opacity:.12}5%{opacity:1}30%,100%{opacity:.12}}
+.xl-p-fill .xl-lit{animation:xl-fill 7s ease-in-out calc(var(--xl-pos,0) * 2.4s - 7s) infinite}
+.xl-p-alternate .xl-lit{animation:xl-alt 1.2s steps(1,end) infinite}
+.xl-p-alternate .xl-lit[data-parity="1"]{animation-delay:-.6s}
+${LEVEL_KEYFRAMES}
 
 .xl-p-color .xl-glass{animation:var(--xl-hue-name) 7s ease-in-out var(--xl-hd,0s) infinite}
 .xl-p-color .xl-stop{animation:var(--xl-hue-name-stop) 7s ease-in-out var(--xl-hd,0s) infinite}
+.xl-p-color .xl-stop-hot{animation:var(--xl-hue-name-hot) 7s ease-in-out var(--xl-hd,0s) infinite}
 
-.xl-p-fill .xl-lit{animation:xl-fill 7s ease-in-out calc(var(--xl-pos,0) * 2.4s - 7s) infinite}
-@keyframes xl-fill{0%{opacity:.08}3%,50%{opacity:1}53%,100%{opacity:.08}}
+.xl-halo-lit{transform-origin:0 0}
 
-.xl-p-alternate .xl-lit{animation:xl-alt 1.2s steps(1,end) infinite}
-.xl-p-alternate .xl-lit[data-parity="1"]{animation-delay:-.6s}
-@keyframes xl-alt{0%{opacity:1}50%{opacity:.08}}`;
+.xl-fl{animation:xl-flicker var(--xl-fd,2.4s) linear var(--xl-fdl,0s) infinite}
+@keyframes xl-flicker{0%,100%{opacity:1}7%{opacity:.84}10%{opacity:1}41%{opacity:.94}45%{opacity:.78}48%{opacity:.97}76%{opacity:.9}80%{opacity:1}}
+
+.xl-glint{animation:xl-glint 3.4s ease-in-out var(--xl-gd,0s) infinite}
+@keyframes xl-glint{0%,100%{scale:.5;rotate:0deg;opacity:.45}50%{scale:1;rotate:15deg;opacity:1}}`;
+
+/** A bulb color heated toward white, for the glow's core. */
+const hotColor = (c: string) => `color-mix(in oklab, ${c} 40%, #fff)`;
 
 /** Color-cycle keyframes for one palette: each color holds, then eases to the next. */
 function hueKeyframes(name: string, colors: string[]) {
   const n = colors.length;
-  const frames = (prop: string) => {
+  const frames = (prop: string, map: (c: string) => string = (c) => c) => {
     const holds = colors.map((c, i) => {
       const a = (i / n) * 100;
       const b = a + (100 / n) * 0.65;
-      return `${a.toFixed(2)}%,${b.toFixed(2)}%{${prop}:${c}}`;
+      return `${a.toFixed(2)}%,${b.toFixed(2)}%{${prop}:${map(c)}}`;
     });
-    return `${holds.join("")}100%{${prop}:${colors[0]}}`;
+    return `${holds.join("")}100%{${prop}:${map(colors[0])}}`;
   };
-  return `@keyframes ${name}{${frames("fill")}}@keyframes ${name}-stop{${frames("stop-color")}}`;
+  return [
+    `@keyframes ${name}{${frames("fill")}}`,
+    `@keyframes ${name}-stop{${frames("stop-color")}}`,
+    `@keyframes ${name}-hot{${frames("stop-color", hotColor)}}`,
+  ].join("");
 }
 
 export function ChristmasLights({
@@ -618,9 +702,11 @@ export function ChristmasLights({
       if (!w || !h) return;
       // Tighter spacing on narrow screens keeps enough bulbs to read as a string
       const gap = w < 480 ? spacing * 0.85 : spacing;
-      setLayout(
-        BUILDERS[kind](w, h, radius ?? readRadius(el), gap, colors.length),
-      );
+      const r = radius ?? readRadius(el);
+      setLayout({
+        ...BUILDERS[kind](w, h, r, gap, colors.length),
+        r: clampRadius(w, h, r),
+      });
     };
 
     update();
@@ -640,6 +726,7 @@ export function ChristmasLights({
       "--xl-speed": `${speed}s`,
       "--xl-hue-name": hueName,
       "--xl-hue-name-stop": `${hueName}-stop`,
+      "--xl-hue-name-hot": `${hueName}-hot`,
     } as CSSProperties,
     width: layout.w + OVERFLOW * 2,
     height: layout.h + OVERFLOW * 2,
@@ -676,6 +763,7 @@ export function ChristmasLights({
             wires={layout.wires}
             bulbs={layout.bulbs}
             pins={layout.pins}
+            rim={layout}
           />
         </svg>
       )}
@@ -683,70 +771,162 @@ export function ChristmasLights({
   );
 }
 
-/** Halos, wire and bulbs for one overlay layer. */
+/** Gradient stops [offset, opacity]: steep, roughly inverse-square, like real light. */
+type Stops = [number, number][];
+const HALO_WASH: Stops = [
+  [0, 0.3],
+  [0.12, 0.2],
+  [0.3, 0.09],
+  [0.55, 0.03],
+  [1, 0],
+];
+const HALO_BLOOM: Stops = [
+  [0, 0.9],
+  [0.18, 0.55],
+  [0.42, 0.2],
+  [0.7, 0.05],
+  [1, 0],
+];
+/** Halo layers: gradient id letter, radius px. Wide wash, mid bloom, hot core. */
+const HALO_LAYERS = [
+  ["W", 38],
+  ["B", 15],
+  ["C", 7],
+] as const;
+/** Halos stretch along the bulb's axis, centered on the glass. */
+const HALO_SX = 0.78;
+const HALO_SY = 1.3;
+const HALO_Y = 7.5;
+
+/** Halo gradients per palette color. */
+function Defs({ uid, colors }: { uid: string; colors: string[] }) {
+  return (
+    <defs>
+      {colors.map((c, i) => {
+        // Gradients cycle with their bulbs in the color pattern
+        const hue = hueDelay(i, colors.length);
+        const stops = (list: Stops) =>
+          list.map(([offset, a]) => (
+            <stop
+              key={offset}
+              className="xl-stop"
+              style={hue}
+              offset={offset}
+              stopColor={c}
+              stopOpacity={a}
+            />
+          ));
+        return (
+          <Fragment key={`${i}-${c}`}>
+            <radialGradient id={`${uid}W${i}`}>
+              {stops(HALO_WASH)}
+            </radialGradient>
+            <radialGradient id={`${uid}B${i}`}>
+              {stops(HALO_BLOOM)}
+            </radialGradient>
+            <radialGradient id={`${uid}C${i}`}>
+              <stop
+                className="xl-stop-hot"
+                style={{ ...hue, stopColor: hotColor(c) }}
+                offset={0}
+              />
+              {stops([
+                [0.55, 0.6],
+                [1, 0],
+              ])}
+            </radialGradient>
+          </Fragment>
+        );
+      })}
+    </defs>
+  );
+}
+
+/** Halos, edge wash, wire and bulbs for one overlay layer. */
 function LightString({
   uid,
   colors,
   wires,
   bulbs,
   pins = [],
+  rim,
 }: {
   uid: string;
   colors: string[];
   wires: Layout["wires"];
   bulbs: Bulb[];
   pins?: Point[];
+  /** The element's box, for the edge wash and glints (front only). */
+  rim?: { w: number; h: number; r?: number };
 }) {
+  const lit = (b: Bulb, extra?: string) => ({
+    className: cn("xl-lit", extra),
+    "data-phase": b.phase,
+    "data-parity": b.index % 2,
+    style: bulbVars(b),
+  });
+  // The mask must cover the whole overlay, in the translated space below
+  const maskBox = {
+    maskUnits: "userSpaceOnUse",
+    x: -OVERFLOW,
+    y: -OVERFLOW,
+    width: (rim?.w ?? 100000) + OVERFLOW * 2,
+    height: (rim?.h ?? 100000) + OVERFLOW * 2,
+  } as const;
+  const rimRect = rim && {
+    x: 0.75,
+    y: 0.75,
+    width: Math.max(0, rim.w - 1.5),
+    height: Math.max(0, rim.h - 1.5),
+    rx: Math.max(0, (rim.r ?? 0) - 0.75),
+    fill: "none",
+    stroke: "#fff",
+  };
+
   return (
     <>
-      <defs>
-        {colors.map((c, i) => {
-          // Halo gradients cycle with their bulbs in the color pattern
-          const hue = hueDelay(i, colors.length);
-          return (
-            <radialGradient key={`${i}-${c}`} id={`${uid}h${i}`}>
-              <stop
-                className="xl-stop"
-                style={hue}
-                offset="0%"
-                stopColor={c}
-                stopOpacity={0.6}
-              />
-              <stop
-                className="xl-stop"
-                style={hue}
-                offset="45%"
-                stopColor={c}
-                stopOpacity={0.22}
-              />
-              <stop
-                className="xl-stop"
-                style={hue}
-                offset="100%"
-                stopColor={c}
-                stopOpacity={0}
-              />
-            </radialGradient>
-          );
-        })}
-      </defs>
+      <Defs uid={uid} colors={colors} />
 
       <g transform={`translate(${OVERFLOW} ${OVERFLOW})`}>
         {/* Halos first, so they spill onto the element and sit behind wire + glass */}
         {bulbs.map((b) => (
-          <circle
+          <g
             key={`h${b.id}`}
-            className="xl-lit"
-            data-phase={b.phase}
-            data-parity={b.index % 2}
-            style={bulbVars(b)}
-            cx={b.x}
-            cy={b.y}
-            r={20}
-            transform={`rotate(${b.angle} ${b.x} ${b.y}) translate(0 ${BULB_LEN * 0.6})`}
-            fill={`url(#${uid}h${b.color})`}
-          />
+            transform={`translate(${b.x} ${b.y}) rotate(${b.angle}) translate(0 ${HALO_Y})`}
+          >
+            <g className={flickerClass(b)} style={flickerVars(b)}>
+              <g {...lit(b, "xl-halo-lit")}>
+                {HALO_LAYERS.map(([id, r]) => (
+                  <ellipse
+                    key={id}
+                    rx={r * HALO_SX}
+                    ry={r * HALO_SY}
+                    fill={`url(#${uid}${id}${b.color})`}
+                  />
+                ))}
+              </g>
+            </g>
+          </g>
         ))}
+
+        {/* Edge wash: the element's rim catches color near each bulb */}
+        {rimRect && (
+          <>
+            <mask id={`${uid}rm`} {...maskBox}>
+              <rect {...rimRect} strokeOpacity={0.25} strokeWidth={8} />
+              <rect {...rimRect} strokeWidth={1.5} />
+            </mask>
+            <g mask={`url(#${uid}rm)`}>
+              {bulbs.map((b) => (
+                <g key={`r${b.id}`} transform={`translate(${b.x} ${b.y})`}>
+                  <g {...lit(b)}>
+                    <circle r={34} fill={`url(#${uid}B${b.color})`} />
+                  </g>
+                </g>
+              ))}
+            </g>
+          </>
+        )}
 
         {wires.map((w) => (
           <path
@@ -759,6 +939,34 @@ function LightString({
             strokeLinejoin="round"
           />
         ))}
+
+        {/* Wire tint: the wire picks up each lit bulb's color near its socket */}
+        {wires.length > 0 && (
+          <>
+            <mask id={`${uid}wm`} {...maskBox}>
+              {wires.map((w) => (
+                <path
+                  key={w.id}
+                  d={w.d}
+                  fill="none"
+                  stroke="#fff"
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              ))}
+            </mask>
+            <g mask={`url(#${uid}wm)`} opacity={0.75}>
+              {bulbs.map((b) => (
+                <g key={`t${b.id}`} transform={`translate(${b.x} ${b.y})`}>
+                  <g {...lit(b)}>
+                    <circle r={12} fill={`url(#${uid}B${b.color})`} />
+                  </g>
+                </g>
+              ))}
+            </g>
+          </>
+        )}
 
         {pins.map((p) => (
           <circle
@@ -783,30 +991,55 @@ function LightString({
               <rect x={-2} y={-1} width={4} height={4} rx={1} fill="#2c3b2f" />
               {/* Unlit glass: always there, so off bulbs still read as bulbs */}
               <path d={GLASS} fill={c} fillOpacity={0.28} />
-              <g
-                className="xl-lit"
-                data-phase={b.phase}
-                data-parity={b.index % 2}
-                style={bulbVars(b)}
-              >
-                <path
-                  className="xl-glass"
-                  style={hueDelay(b.color, colors.length)}
-                  d={GLASS}
-                  fill={c}
-                />
-                <ellipse
-                  cx={-1.1}
-                  cy={6}
-                  rx={0.9}
-                  ry={2}
-                  fill="#fff"
-                  fillOpacity={0.7}
-                />
+              <g className={flickerClass(b)} style={flickerVars(b)}>
+                <g {...lit(b)}>
+                  <path
+                    className="xl-glass"
+                    style={hueDelay(b.color, colors.length)}
+                    d={GLASS}
+                    fill={c}
+                  />
+                  <ellipse
+                    cx={-1.1}
+                    cy={6}
+                    rx={0.9}
+                    ry={2}
+                    fill="#fff"
+                    fillOpacity={0.7}
+                  />
+                </g>
               </g>
             </g>
           );
         })}
+
+        {/* Starburst glints on a few bulbs, screen-aligned like a lens flare.
+            Front only, and gone entirely while their bulb is off */}
+        {rim &&
+          bulbs.filter(hasGlint).map((b) => {
+            const a = (b.angle * Math.PI) / 180;
+            const x = b.x - Math.sin(a) * 7;
+            const y = b.y + Math.cos(a) * 7;
+            return (
+              <g
+                key={`g${b.id}`}
+                transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`}
+              >
+                <g {...lit(b, "xl-glint-lit")}>
+                  <g
+                    className="xl-glint"
+                    style={
+                      {
+                        "--xl-gd": `${(-hash(b.index + 5) * 3.4).toFixed(2)}s`,
+                      } as CSSProperties
+                    }
+                  >
+                    <path d={STAR} fill="#fff" fillOpacity={0.85} />
+                  </g>
+                </g>
+              </g>
+            );
+          })}
       </g>
     </>
   );
@@ -819,11 +1052,28 @@ const bulbVars = (b: Bulb) =>
     "--xl-pos": b.pos.toFixed(3),
   }) as CSSProperties;
 
+/** About 4 in 10 bulbs have a slightly unsteady filament. */
+const flickers = (b: Bulb) => hash(b.index + 71) < 0.4;
+const flickerClass = (b: Bulb) => (flickers(b) ? "xl-fl" : undefined);
+const flickerVars = (b: Bulb) =>
+  flickers(b)
+    ? ({
+        "--xl-fd": `${(1.6 + hash(b.index + 13) * 2.4).toFixed(2)}s`,
+        "--xl-fdl": `${(-hash(b.index + 29) * 4).toFixed(2)}s`,
+      } as CSSProperties)
+    : undefined;
+
+/** About 1 in 6 front bulbs gets a glint. */
+const hasGlint = (b: Bulb) => hash(b.index + 53) > 0.83;
+
 /** Color pattern: start each color's cycle at its own place in the palette. */
 const hueDelay = (color: number, count: number) =>
   ({ "--xl-hd": `${((-color / count) * 7).toFixed(2)}s` }) as CSSProperties;
 
 // Teardrop bulb, socket at y=3, tip at y=BULB_LEN (local space, hanging along +y)
 const GLASS = `M-2 3 C-4.2 5.5 -3.6 9 0 ${BULB_LEN} C3.6 9 4.2 5.5 2 3 Z`;
+
+// Thin 4-point star, 5.5px arms
+const STAR = "M-5.5 0 L0 -0.4 L5.5 0 L0 0.4 Z M0 -5.5 L0.4 0 L0 5.5 L-0.4 0 Z";
 
 export default ChristmasLights;
