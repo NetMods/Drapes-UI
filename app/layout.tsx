@@ -31,7 +31,7 @@ export const metadata: Metadata = {
     title: "Drapes UI – Live Animated Canvas Backgrounds (Free & Open Source)",
     description:
       "Drop-in animated backgrounds for React & Next.js. Zero dependencies · Weekly new designs · Fully customizable",
-    url: "https://drapes-ui.vercel.app",
+    url: "https://www.drapes.cc",
     siteName: "Drapes UI",
     images: [
       {
@@ -54,7 +54,7 @@ export const metadata: Metadata = {
   keywords:
     "animated background, canvas background, react background, tailwind background, live wallpaper web, nextjs background, particles background, drapes ui, free canvas animation",
 
-  metadataBase: new URL("https://drapes-ui.vercel.app"),
+  metadataBase: new URL("https://www.drapes.cc"),
   alternates: {
     canonical: "/",
   },
