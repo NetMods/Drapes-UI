@@ -49,7 +49,6 @@ export const LIGHT_LAYOUTS = [
   "coil", // wound round it, front and back
   "drape", // tossed over the top-right corner
   "loose-coil", // fewer, hand-wound wraps
-  "icicle", // strands hanging from the bottom edge
 ] as const;
 export type LightLayout = (typeof LIGHT_LAYOUTS)[number];
 
@@ -497,45 +496,6 @@ function buildDrape(
   });
 }
 
-/** Straight wire under the bottom edge with uneven strands hanging off it. */
-function buildIcicle(
-  w: number,
-  h: number,
-  radius: number,
-  spacing: number,
-  colorCount: number,
-): Layout {
-  const r = clampRadius(w, h, radius);
-  const half = halfHeight(w, h, r);
-  const bottom = (x: number) => h / 2 + half(x) + 2;
-  const x0 = r * 0.5;
-  const x1 = w - r * 0.5;
-  const span = x1 - x0;
-  if (span < 40) return emptyLayout(w, h);
-  const main: Point[] = [];
-  for (let i = 0; i <= 80; i++) {
-    const x = x0 + (span * i) / 80;
-    main.push({ x, y: bottom(x) });
-  }
-  let d = polyD(main);
-  const bulbs: Bulb[] = [];
-  const n = Math.max(3, Math.round(span / (spacing * 0.7)));
-  for (let i = 0; i < n; i++) {
-    const x = x0 + (span * (i + 0.5)) / n;
-    const y0 = bottom(x);
-    const len = 6 + hash(i + 11) * 24;
-    d += ` M${fmt({ x, y: y0 })} L${fmt({ x, y: y0 + len })}`;
-    const ys = len > 20 ? [y0 + len * 0.45, y0 + len] : [y0 + len];
-    for (const y of ys) {
-      const idx = bulbs.length;
-      bulbs.push(
-        makeBulb(`i${idx}`, idx, colorCount, x, y, (hash(idx + 7) - 0.5) * 10),
-      );
-    }
-  }
-  return finish({ ...emptyLayout(w, h), wires: [{ id: "icicle", d }], bulbs });
-}
-
 const BUILDERS: Record<
   LightLayout,
   (w: number, h: number, r: number, gap: number, cc: number) => Layout
@@ -543,7 +503,6 @@ const BUILDERS: Record<
   coil: (w, h, r, g, c) => buildCoil(w, h, r, g, c),
   "loose-coil": (w, h, r, g, c) => buildCoil(w, h, r, g, c, true),
   drape: buildDrape,
-  icicle: buildIcicle,
 };
 
 const readRadius = (el: HTMLElement) => {
