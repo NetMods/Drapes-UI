@@ -1,5 +1,6 @@
 import {
   CameraIcon,
+  CheckIcon,
   PlayIcon,
   RecordIcon,
   StopCircleIcon,
@@ -43,6 +44,17 @@ const ToolButton = ({
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
   const recorderRef = useRef<RecordingController | null>(null);
   const recordingStartTimeRef = useRef<number | null>(null);
+  // Which button briefly shows a check mark (the phone stand-in for a toast)
+  const [saved, setSaved] = useState<"shot" | "video" | null>(null);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const flashSaved = (which: "shot" | "video") => {
+    clearTimeout(savedTimerRef.current);
+    setSaved(which);
+    savedTimerRef.current = setTimeout(() => setSaved(null), 1500);
+  };
+
+  useEffect(() => () => clearTimeout(savedTimerRef.current), []);
 
   const stopRecording = useCallback(() => {
     if (recorderRef.current) {
@@ -95,7 +107,12 @@ const ToolButton = ({
     });
 
     if (result.success) {
-      notify.success("Screenshot saved", { description: `${filename}.png`, icon: CameraIcon });
+      flashSaved("shot");
+      notify.success("Screenshot saved", {
+        description: `${filename}.png`,
+        icon: CameraIcon,
+        desktopOnly: true,
+      });
     } else {
       notify.error("Screenshot failed", { description: result.error });
     }
@@ -131,9 +148,11 @@ const ToolButton = ({
           setIsRecording(false);
           onRecordingStateChange?.(false);
           recorderRef.current = null;
+          flashSaved("video");
           notify.success("Recording saved", {
             description: `${filename}.webm`,
             icon: VideoCameraIcon,
+            desktopOnly: true,
           });
         },
       );
@@ -148,6 +167,7 @@ const ToolButton = ({
           description: `Stops on its own after ${Math.round(maxRecordingDuration / 1000)}s.`,
           icon: RecordIcon,
           iconClassName: "text-red-400",
+          desktopOnly: true, // the red stop button + timer says it on phones
         });
       } else {
         notify.error("Couldn't start recording", {
@@ -175,9 +195,55 @@ const ToolButton = ({
     },
   ];
 
-  // Desktop: the menu items are frosted popovers. Mobile: the whole tool row
-  // sits inside the title bar, so it uses inset (no nested backdrop).
-  const itemPreset = mobile ? "inset" : "popover";
+  // Mobile: both tools sit directly in the title bar as plain icons, always
+  // visible (no toggle, no glass background to clash with the bar's corners).
+  if (mobile) {
+    return (
+      <div className={cn(className, "flex shrink-0 items-center gap-1")}>
+        <button
+          type="button"
+          onClick={handleScreenshot}
+          title="Screenshot"
+          aria-label="Screenshot"
+          className="p-1.5 cursor-pointer text-base-content/70 transition-[color,opacity,scale] duration-150 hover:text-base-content active:scale-90 active:opacity-70"
+        >
+          {saved === "shot" ? (
+            <CheckIcon weight="bold" size={23} className="text-emerald-400" />
+          ) : (
+            <CameraIcon weight="duotone" size={23} />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={handleRecordToggle}
+          title={isRecording ? "Stop Recording" : "Record"}
+          aria-label={isRecording ? "Stop recording" : "Record"}
+          className={cn(
+            "flex items-center gap-1.5 p-1.5 cursor-pointer transition-[color,opacity,scale] duration-150 active:scale-90 active:opacity-70",
+            isRecording
+              ? "text-red-500 animate-pulse"
+              : "text-base-content/70 hover:text-base-content",
+          )}
+        >
+          {isRecording ? (
+            <StopCircleIcon weight="duotone" size={23} />
+          ) : saved === "video" ? (
+            <CheckIcon weight="bold" size={22} className="text-emerald-400" />
+          ) : (
+            <VideoCameraIcon weight="duotone" size={22} />
+          )}
+          {isRecording && (
+            <span className="min-w-11 text-sm font-medium tabular-nums">
+              {formatRecordingTime(recordingElapsedMs)}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  // Desktop: the menu items are frosted popovers
+  const itemPreset = "popover";
 
   return (
     <div
@@ -215,7 +281,7 @@ const ToolButton = ({
 
       <LiquidGlass
         as="button"
-        preset={mobile ? "inset" : "button"}
+        preset="button"
         press
         type="button"
         onClick={() => setIsOpen(!isOpen)}

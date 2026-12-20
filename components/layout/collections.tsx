@@ -47,6 +47,7 @@ export const Collections = () => {
         description: "Find it under Your Favourites.",
         icon: StarIcon,
         iconClassName: "text-amber-300",
+        desktopOnly: true, // the star itself fills in on phones
       });
     }
   };

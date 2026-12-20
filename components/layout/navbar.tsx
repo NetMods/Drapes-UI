@@ -11,7 +11,6 @@ import { useCommandPalette } from "./command-palette/context";
 import { cn } from "@/lib/utils";
 import { LiquidGlass } from "@/components/ui/liquid-glass";
 import { ChristmasLights } from "@/components/ui/christmas-lights";
-import { useLightsControls } from "@/hooks/use-lights-controls";
 
 interface NavbarProps {
   initialStars?: number;
@@ -60,7 +59,6 @@ const nextTwitterIndex = () => {
 export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
   const { toggleOpen } = useCommandPalette();
   const spotlight = useSpotlight();
-  const lights = useLightsControls();
 
   const handleTwitterLink = () => {
     const link = TWITTER_PROFILES[nextTwitterIndex()];
@@ -74,10 +72,6 @@ export const Navbar = ({ initialStars = 0 }: NavbarProps) => {
     >
       {/* The wrapper carries the hide-on-pin slide, so the lights leave with the bar */}
       <ChristmasLights
-        // The coil ignores sides: it wraps the whole bar
-        sides={["bottom"]}
-        variant={lights.mode}
-        twinkle={lights.twinkle}
         className={cn(
           "w-full max-w-200 mx-auto",
           "transition-[translate,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",

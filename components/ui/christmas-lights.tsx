@@ -8,64 +8,197 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
+import { SnowflakeIcon } from "@phosphor-icons/react";
+import { notify } from "@/components/ui/toaster";
 import { cn } from "@/lib/utils";
 
 /**
- * Wraps any element and strings Christmas lights along its border.
+ * Wraps any element and coils a string of Christmas lights around it, like
+ * string wound round a stick: diagonally across the front, then back round
+ * behind it.
  *
- * - The wire hangs in drooping swags between anchors on the element's outline,
- *   follows rounded corners, and climbs a little way up the adjacent sides.
- * - One bulb hangs from the dip of each swag. Bulb count follows the element's
- *   size (ResizeObserver), so it looks right from mobile to desktop.
- * - The on/off chase is pure CSS (opacity keyframes in 3 phases), so there is
- *   no JS animation loop. Under prefers-reduced-motion the bulbs stay lit.
+ * - Bulb count follows the element's size (ResizeObserver), so it looks right
+ *   from mobile to desktop.
+ * - Blink patterns (see LIGHT_PATTERNS) are pure CSS keyframes, so there is
+ *   no JS animation loop. Runs regardless of prefers-reduced-motion.
+ * - Without a `pattern` prop, each page load shows the next pattern in the
+ *   list (remembered in localStorage); every string on the page shares it.
  * - The overlay is an absolutely positioned SVG with pointer-events: none, so
  *   it never blocks the wrapped element.
  *
- * Usage: <ChristmasLights sides={["bottom"]}><Card /></ChristmasLights>
+ * Usage: <ChristmasLights><Card /></ChristmasLights>
  */
 
-export type LightSide = "top" | "right" | "bottom" | "left";
-/**
- * straight: wire hugs the outline, bulbs hang off it.
- * swag: wire droops between anchors.
- * coil: wire winds around the whole element like string round a stick:
- *       diagonally across the front, then back round behind it. Ignores `sides`.
- */
-export type LightVariant = "straight" | "swag" | "coil";
+/** How the bulbs blink, in page-load rotation order: most eye-catching first. */
+export const LIGHT_PATTERNS = [
+  "fill", // light up one by one, hold, go dark in order
+  "wave", // a bright band sweeps along the strand
+  "color", // always lit, colors cycle along the strand
+  "chase", // 3 groups take turns going dark
+  "alternate", // odd/even bulbs swap
+  "twinkle", // each bulb fades on its own random timer
+  "breathe", // slow dim/bright wave rolling along the strand
+] as const;
+export type LightPattern = (typeof LIGHT_PATTERNS)[number];
+
+/** How the string is hung, in page-load rotation order (the two coils kept apart). */
+export const LIGHT_LAYOUTS = [
+  "coil", // wound round it, front and back
+  "drape", // tossed over the top-right corner
+  "loose-coil", // fewer, hand-wound wraps
+  "icicle", // strands hanging from the bottom edge
+] as const;
+export type LightLayout = (typeof LIGHT_LAYOUTS)[number];
 
 interface ChristmasLightsProps {
   children: ReactNode;
-  /** Which edges carry a string. Default: bottom only. */
-  sides?: LightSide[];
   /** Bulb colors, cycled along the string. */
   colors?: string[];
-  /** Target distance between anchors, px. Actual spacing is adjusted to fit evenly. */
+  /** Target distance between bulbs, px. */
   spacing?: number;
   /** Corner radius of the wrapped element. Default: read from its first child's computed style. */
   radius?: number;
   /** Seconds for one full chase cycle. */
   speed?: number;
-  /** Wire style. Default: straight. */
-  variant?: LightVariant;
-  /** Bulbs fade in and out at random instead of chasing. */
-  twinkle?: boolean;
+  /** Blink pattern. Default: the next one in the rotation on each page load. */
+  pattern?: LightPattern;
+  /** How the string is hung. Default: the next one in the rotation on each page load. */
+  layout?: LightLayout;
   className?: string;
 }
 
 const DEFAULT_COLORS = ["#ff4141", "#35d662", "#ffc83d", "#3d9bff", "#ff62c8"];
 
-const SIDES: LightSide[] = ["top", "right", "bottom", "left"];
 const PHASES = 3; // chase groups: each bulb is dark for 1/3 of the cycle
-const SAG = 0.26; // dip depth as a share of the swag's chord
-const GRAVITY = 0.7; // how much swags lean downward on curved / vertical edges
 const OVERFLOW = 40; // px the overlay extends past the element on every side
 const BULB_LEN = 11; // px from socket top to glass tip
 const COIL_WRAP = 105; // target px of width per full wrap
 const COIL_MIN_WRAPS = 3;
 const COIL_PAD = 2; // px the wire stands off the element's top/bottom edge
 const COIL_STEPS = 96; // samples per wrap
+
+/**
+ * Picks an item once per page load and advances a stored rotation, so each
+ * refresh shows the next one in the list. Every string on the page shares it.
+ * `step` moves to another item now (keyboard shortcuts).
+ */
+function pageRotation<T>(key: string, list: readonly T[]) {
+  let picked: T | null = null;
+  const listeners = new Set<() => void>();
+  const subscribe = (fn: () => void) => {
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+    };
+  };
+  const pick = (): T => {
+    if (picked !== null) return picked;
+    const n = list.length;
+    let i = 0;
+    try {
+      i = Number.parseInt(localStorage.getItem(key) ?? "0", 10) || 0;
+      i = ((i % n) + n) % n;
+      localStorage.setItem(key, String((i + 1) % n));
+    } catch {}
+    picked = list[i];
+    return picked;
+  };
+  const step = (by: number) => {
+    const n = list.length;
+    const i = (((list.indexOf(pick()) + by) % n) + n) % n;
+    picked = list[i];
+    // The next refresh carries on from here
+    try {
+      localStorage.setItem(key, String((i + 1) % n));
+    } catch {}
+    for (const fn of listeners) fn();
+  };
+  // Server render uses the first item; bulbs only appear after layout on the client anyway
+  const use = () => useSyncExternalStore(subscribe, pick, () => list[0]);
+  return { use, step };
+}
+
+const patternRotation = pageRotation("christmas-lights-rotation", LIGHT_PATTERNS);
+const layoutRotation = pageRotation("christmas-lights-layout", LIGHT_LAYOUTS);
+const usePagePattern = patternRotation.use;
+const usePageLayout = layoutRotation.use;
+
+const HINT_KEY = "christmas-lights-hint-seen";
+const HINT_DELAY = 5000;
+const markHintSeen = () => {
+  try {
+    localStorage.setItem(HINT_KEY, "1");
+  } catch {}
+};
+
+/** Typing somewhere, so single-letter shortcuts must stay out of the way. */
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement &&
+  (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+/**
+ * Keyboard shortcuts for the lights: L = next hang (layout), B = next blink
+ * (pattern); Shift goes back. On a first visit with a keyboard, a hint toast
+ * mentions them once, unless a shortcut was already used. Mount once.
+ */
+export function LightsShortcuts() {
+  useEffect(() => {
+    let hintTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (isTyping(e.target)) return;
+      const key = e.key.toLowerCase();
+      const rotation =
+        key === "l" ? layoutRotation : key === "b" ? patternRotation : null;
+      if (!rotation) return;
+      rotation.step(e.shiftKey ? -1 : 1);
+      // They found it: no need for the hint
+      clearTimeout(hintTimer);
+      markHintSeen();
+    };
+    document.addEventListener("keydown", onKeyDown);
+
+    let seen = true;
+    try {
+      seen = localStorage.getItem(HINT_KEY) === "1";
+    } catch {}
+    const hasKeyboard = window.matchMedia(
+      "(hover: hover) and (pointer: fine)",
+    ).matches;
+    if (!seen && hasKeyboard) {
+      hintTimer = setTimeout(() => {
+        markHintSeen();
+        notify.info("Psst, play with the lights 🎄", {
+          description: (
+            <>
+              Press <Kbd>L</Kbd> to change how they hang and <Kbd>B</Kbd> to
+              change how they blink.
+            </>
+          ),
+          icon: SnowflakeIcon,
+          iconClassName: "text-sky-200",
+          duration: 10000,
+        });
+      }, HINT_DELAY);
+    }
+
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      clearTimeout(hintTimer);
+    };
+  }, []);
+
+  return null;
+}
+
+const Kbd = ({ children }: { children: ReactNode }) => (
+  <kbd className="mx-0.5 inline-flex min-w-4 items-center justify-center rounded border border-white/20 bg-white/10 px-1 font-mono text-[10px] leading-4 text-base-content">
+    {children}
+  </kbd>
+);
 
 type Point = { x: number; y: number };
 type Bulb = {
@@ -75,6 +208,10 @@ type Bulb = {
   angle: number;
   color: number;
   phase: number;
+  /** Order along the whole string */
+  index: number;
+  /** index as 0–1 along the whole string (set once the layout is built) */
+  pos: number;
   /** Twinkle timing, seconds */
   dur: number;
   delay: number;
@@ -87,7 +224,19 @@ type Layout = {
   /** Wire and bulbs drawn beneath the element (the far side of the coil) */
   backWires: { id: string; d: string }[];
   backBulbs: Bulb[];
+  /** Hooks the wire hangs from (front only) */
+  pins: Point[];
 };
+
+const emptyLayout = (w: number, h: number): Layout => ({
+  w,
+  h,
+  wires: [],
+  bulbs: [],
+  backWires: [],
+  backBulbs: [],
+  pins: [],
+});
 
 /** Deterministic 0–1 noise per bulb, so twinkle timing is stable across renders. */
 const hash = (n: number) => {
@@ -109,167 +258,13 @@ const makeBulb = (
   angle,
   color: index % colorCount,
   phase: index % PHASES,
+  index,
+  pos: 0,
   dur: 0.9 + hash(index) * 1.8,
   delay: -hash(index + 97) * 3,
 });
 
 const fmt = (p: Point) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-
-// Corner arcs in clockwise (screen) order: TL, TR, BR, BL. Each runs 90° from `start`.
-const corners = (w: number, h: number, r: number) => [
-  { cx: r, cy: r, start: 180 },
-  { cx: w - r, cy: r, start: 270 },
-  { cx: w - r, cy: h - r, start: 0 },
-  { cx: r, cy: h - r, start: 90 },
-];
-
-const arcPoint = (c: { cx: number; cy: number }, r: number, deg: number) => {
-  const a = (deg * Math.PI) / 180;
-  return { x: c.cx + r * Math.cos(a), y: c.cy + r * Math.sin(a) };
-};
-
-/**
- * Densely samples one side of a rounded rect, clockwise: the tail of the
- * preceding corner arc, the straight edge, the head of the following arc.
- * `extA`/`extB` are the share (0–1) of each arc included.
- */
-function sampleSide(
-  w: number,
-  h: number,
-  r: number,
-  side: number,
-  extA: number,
-  extB: number,
-): Point[] {
-  const arcs = corners(w, h, r);
-  const a = arcs[side];
-  const b = arcs[(side + 1) % 4];
-  const pts: Point[] = [];
-  const arcSteps = Math.max(2, Math.ceil((r * Math.PI) / 2 / 2));
-
-  const fromA = a.start + 90 * (1 - extA);
-  for (let i = 0; i <= arcSteps; i++) {
-    pts.push(arcPoint(a, r, fromA + ((a.start + 90 - fromA) * i) / arcSteps));
-  }
-  for (let i = 0; i <= arcSteps; i++) {
-    pts.push(arcPoint(b, r, b.start + (90 * extB * i) / arcSteps));
-  }
-  return pts;
-}
-
-/** Point and unit tangent at arc length `s` along a polyline. */
-function walk(pts: Point[], cum: number[], s: number) {
-  let i = 1;
-  while (i < pts.length - 1 && cum[i] < s) i++;
-  const p0 = pts[i - 1];
-  const p1 = pts[i];
-  const seg = cum[i] - cum[i - 1] || 1;
-  const t = Math.min(1, Math.max(0, (s - cum[i - 1]) / seg));
-  return {
-    x: p0.x + (p1.x - p0.x) * t,
-    y: p0.y + (p1.y - p0.y) * t,
-    tx: (p1.x - p0.x) / seg,
-    ty: (p1.y - p0.y) / seg,
-  };
-}
-
-function buildLayout(
-  w: number,
-  h: number,
-  radius: number,
-  sides: LightSide[],
-  spacing: number,
-  colorCount: number,
-  variant: LightVariant,
-): Layout {
-  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
-  if (variant === "coil") return buildCoil(w, h, r, spacing, colorCount);
-  const active = SIDES.map((s) => sides.includes(s));
-  const wires: Layout["wires"] = [];
-  const bulbs: Bulb[] = [];
-
-  SIDES.forEach((_, side) => {
-    if (!active[side]) return;
-    // Climb ~70% around a free corner; meet halfway when the neighbour is lit too
-    const extA = active[(side + 3) % 4] ? 0.5 : 0.7;
-    const extB = active[(side + 1) % 4] ? 0.5 : 0.7;
-    const pts = sampleSide(w, h, r, side, extA, extB);
-
-    const cum = [0];
-    for (let i = 1; i < pts.length; i++) {
-      cum.push(
-        cum[i - 1] +
-          Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y),
-      );
-    }
-    const total = cum[cum.length - 1];
-    if (total < 8) return;
-
-    const swags = Math.max(1, Math.round(total / spacing));
-    const step = total / swags;
-
-    if (variant === "straight") {
-      // Wire runs along the outline itself; bulbs hang at evenly spaced sockets
-      const d = pts
-        .map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-        .join(" ");
-      for (let j = 0; j < swags; j++) {
-        const at = walk(pts, cum, (j + 0.5) * step);
-        const nx = at.ty;
-        const ny = -at.tx + GRAVITY;
-        bulbs.push(
-          makeBulb(
-            `${SIDES[side]}${j}`,
-            bulbs.length,
-            colorCount,
-            at.x,
-            at.y,
-            (Math.atan2(ny, nx) * 180) / Math.PI - 90,
-          ),
-        );
-      }
-      wires.push({ id: SIDES[side], d });
-      return;
-    }
-
-    const start = walk(pts, cum, 0);
-    let d = `M${start.x.toFixed(1)} ${start.y.toFixed(1)}`;
-
-    for (let j = 0; j < swags; j++) {
-      const p0 = walk(pts, cum, j * step);
-      const p2 = walk(pts, cum, (j + 1) * step);
-      const mid = walk(pts, cum, (j + 0.5) * step);
-      // Outward normal for a clockwise outline in y-down space, pulled toward gravity
-      let nx = mid.ty;
-      let ny = -mid.tx + GRAVITY;
-      const nl = Math.hypot(nx, ny) || 1;
-      nx /= nl;
-      ny /= nl;
-      const chord = Math.hypot(p2.x - p0.x, p2.y - p0.y);
-      const sag = chord * SAG;
-      const mx = (p0.x + p2.x) / 2;
-      const my = (p0.y + p2.y) / 2;
-      // Quadratic control at 2× sag puts the curve's dip exactly `sag` out
-      const cx = mx + nx * sag * 2;
-      const cy = my + ny * sag * 2;
-      d += ` Q${cx.toFixed(1)} ${cy.toFixed(1)} ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-
-      bulbs.push(
-        makeBulb(
-          `${SIDES[side]}${j}`,
-          bulbs.length,
-          colorCount,
-          mx + nx * sag,
-          my + ny * sag,
-          (Math.atan2(ny, nx) * 180) / Math.PI - 90,
-        ),
-      );
-    }
-    wires.push({ id: SIDES[side], d });
-  });
-
-  return { w, h, wires, bulbs, backWires: [], backBulbs: [] };
-}
 
 /**
  * sin(φ) bent toward a triangle wave: the wire runs straight across a flat
@@ -289,33 +284,34 @@ const slab = (phi: number) =>
 function buildCoil(
   w: number,
   h: number,
-  r: number,
+  radius: number,
   spacing: number,
   colorCount: number,
+  loose = false,
 ): Layout {
+  const r = clampRadius(w, h, radius);
   const cy = h / 2;
-  // Half-height of the rounded rect at x
-  const half = (x: number) => {
-    const edge = Math.min(x, w - x);
-    if (edge >= r) return h / 2;
-    const dx = r - Math.max(0, edge);
-    return h / 2 - r + Math.sqrt(Math.max(0, r * r - dx * dx));
-  };
+  const half = halfHeight(w, h, r);
 
   // Keep the ends inside the rounded caps, where there is still height to wrap
   const x0 = r * 0.45;
   const x1 = w - r * 0.45;
   const span = x1 - x0;
-  if (span < 20) {
-    return { w, h, wires: [], bulbs: [], backWires: [], backBulbs: [] };
-  }
-  const wraps = Math.max(COIL_MIN_WRAPS, Math.round(span / COIL_WRAP));
+  if (span < 20) return emptyLayout(w, h);
+  const wraps = loose
+    ? Math.max(2, Math.round(span / (COIL_WRAP * 1.6)))
+    : Math.max(COIL_MIN_WRAPS, Math.round(span / COIL_WRAP));
   const turn = wraps * 2 * Math.PI;
+  const k = wraps * 0.75;
 
   // φ runs from π (behind, mid-height) through `wraps` turns
   const at = (phi: number) => {
-    const x = x0 + ((phi - Math.PI) / turn) * span;
-    return { x, y: cy + (half(x) + COIL_PAD) * slab(phi) };
+    let u = (phi - Math.PI) / turn;
+    // Hand-wound: uneven pitch (still monotonic) and slightly baggy wraps
+    if (loose) u += (0.55 / (2 * Math.PI * k)) * Math.sin(2 * Math.PI * k * u + 1.3);
+    const x = x0 + u * span;
+    const bag = loose ? 1 + 0.12 * (0.5 + 0.5 * Math.sin(phi * 0.37 + 2)) : 1;
+    return { x, y: cy + (half(x) + COIL_PAD) * bag * slab(phi) };
   };
 
   // Continuous runs per side; a run restarts with M where the wire changes side
@@ -337,6 +333,7 @@ function buildCoil(
   }
 
   // Bulbs on every half-turn, front and back, spread top to bottom
+  const all: Bulb[] = [];
   const bulbs: Bulb[] = [];
   const backBulbs: Bulb[] = [];
   const strandLen = Math.hypot(span / wraps / 2, h + COIL_PAD * 2);
@@ -360,9 +357,12 @@ function buildCoil(
         (hash(index + 31) - 0.5) * 40,
       );
       index++;
+      all.push(bulb);
       (onFront ? bulbs : backBulbs).push(bulb);
     }
   }
+  const last = Math.max(1, all.length - 1);
+  for (const b of all) b.pos = b.index / last;
 
   return {
     w,
@@ -371,8 +371,173 @@ function buildCoil(
     bulbs,
     backWires: [{ id: "coil", d: back }],
     backBulbs,
+    pins: [],
   };
 }
+
+const clampRadius = (w: number, h: number, radius: number) =>
+  Math.max(0, Math.min(radius, w / 2, h / 2));
+
+/** Half-height of the rounded rect at x. */
+const halfHeight = (w: number, h: number, r: number) => (x: number) => {
+  const edge = Math.min(x, w - x);
+  if (edge >= r) return h / 2;
+  const dx = r - Math.max(0, edge);
+  return h / 2 - r + Math.sqrt(Math.max(0, r * r - dx * dx));
+};
+
+const quad = (a: Point, c: Point, b: Point, t: number): Point => {
+  const s = 1 - t;
+  return {
+    x: s * s * a.x + 2 * s * t * c.x + t * t * b.x,
+    y: s * s * a.y + 2 * s * t * c.y + t * t * b.y,
+  };
+};
+
+/** A sagging swag from a to b: control point dropped below the chord. */
+const swag = (a: Point, b: Point, sag: number, steps = 24, dx = 0) => {
+  const c = { x: (a.x + b.x) / 2 + dx, y: Math.max(a.y, b.y) + sag * 2 };
+  const pts: Point[] = [];
+  for (let i = 1; i <= steps; i++) pts.push(quad(a, c, b, i / steps));
+  return pts;
+};
+
+const polyD = (pts: Point[]) =>
+  pts.length ? `M${pts.map(fmt).join(" L")}` : "";
+
+/** Even stops along a polyline: position plus unit tangent at each. */
+function stopsAlong(pts: Point[], spacing: number) {
+  const lens: number[] = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const l = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    lens.push(l);
+    total += l;
+  }
+  const out: { p: Point; t: Point }[] = [];
+  if (total <= 0) return out;
+  const n = Math.max(1, Math.round(total / spacing));
+  let seg = 0;
+  let acc = 0;
+  for (let i = 0; i < n; i++) {
+    const d = ((i + 0.5) / n) * total;
+    while (seg < lens.length - 1 && acc + lens[seg] < d) acc += lens[seg++];
+    const a = pts[seg];
+    const b = pts[seg + 1];
+    const f = lens[seg] ? (d - acc) / lens[seg] : 0;
+    const l = lens[seg] || 1;
+    out.push({
+      p: { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f },
+      t: { x: (b.x - a.x) / l, y: (b.y - a.y) / l },
+    });
+  }
+  return out;
+}
+
+/** Wire + hanging bulbs (gentle sway) along a polyline. */
+function hangAlong(
+  pts: Point[],
+  spacing: number,
+  colorCount: number,
+  start: number,
+  sway = 24,
+) {
+  return stopsAlong(pts, spacing).map(({ p }, i) =>
+    makeBulb(
+      `b${start + i}`,
+      start + i,
+      colorCount,
+      p.x,
+      p.y,
+      (hash(start + i + 31) - 0.5) * sway,
+    ),
+  );
+}
+
+const finish = (layout: Layout) => {
+  const last = Math.max(1, layout.bulbs.length - 1);
+  for (const b of layout.bulbs) b.pos = b.index / last;
+  return layout;
+};
+
+function buildDrape(
+  w: number,
+  h: number,
+  radius: number,
+  spacing: number,
+  colorCount: number,
+): Layout {
+  const r = clampRadius(w, h, radius);
+  const half = halfHeight(w, h, r);
+  const top = (x: number) => h / 2 - half(x) - 1;
+  const xa = w - Math.min(w * 0.5, 280);
+  const xb = w - Math.min(w * 0.26, 140);
+  const p0 = { x: xa, y: -26 };
+  const p1 = { x: xb, y: top(xb) };
+  const p2 = { x: w + 2, y: h * 0.55 };
+  const p3 = { x: w + 20, y: h + 28 };
+  const pts: Point[] = [
+    p0,
+    ...swag(p0, p1, 8),
+    ...swag(p1, p2, Math.min(22, h * 0.45)),
+    ...swag(p2, p3, 8, 16, -8),
+  ];
+  return finish({
+    ...emptyLayout(w, h),
+    wires: [{ id: "drape", d: polyD(pts) }],
+    bulbs: hangAlong(pts, spacing * 0.75, colorCount, 0, 36),
+    pins: [p1, p2],
+  });
+}
+
+/** Straight wire under the bottom edge with uneven strands hanging off it. */
+function buildIcicle(
+  w: number,
+  h: number,
+  radius: number,
+  spacing: number,
+  colorCount: number,
+): Layout {
+  const r = clampRadius(w, h, radius);
+  const half = halfHeight(w, h, r);
+  const bottom = (x: number) => h / 2 + half(x) + 2;
+  const x0 = r * 0.5;
+  const x1 = w - r * 0.5;
+  const span = x1 - x0;
+  if (span < 40) return emptyLayout(w, h);
+  const main: Point[] = [];
+  for (let i = 0; i <= 80; i++) {
+    const x = x0 + (span * i) / 80;
+    main.push({ x, y: bottom(x) });
+  }
+  let d = polyD(main);
+  const bulbs: Bulb[] = [];
+  const n = Math.max(3, Math.round(span / (spacing * 0.7)));
+  for (let i = 0; i < n; i++) {
+    const x = x0 + (span * (i + 0.5)) / n;
+    const y0 = bottom(x);
+    const len = 6 + hash(i + 11) * 24;
+    d += ` M${fmt({ x, y: y0 })} L${fmt({ x, y: y0 + len })}`;
+    const ys = len > 20 ? [y0 + len * 0.45, y0 + len] : [y0 + len];
+    for (const y of ys) {
+      const idx = bulbs.length;
+      bulbs.push(
+        makeBulb(`i${idx}`, idx, colorCount, x, y, (hash(idx + 7) - 0.5) * 10),
+      );
+    }
+  }
+  return finish({ ...emptyLayout(w, h), wires: [{ id: "icicle", d }], bulbs });
+}
+
+const BUILDERS: Record<
+  LightLayout,
+  (w: number, h: number, r: number, gap: number, cc: number) => Layout
+> = {
+  coil: (w, h, r, g, c) => buildCoil(w, h, r, g, c),
+  "loose-coil": (w, h, r, g, c) => buildCoil(w, h, r, g, c, true),
+  drape: buildDrape,
+  icicle: buildIcicle,
+};
 
 const readRadius = (el: HTMLElement) => {
   const target = (el.firstElementChild as HTMLElement | null) ?? el;
@@ -383,36 +548,69 @@ const readRadius = (el: HTMLElement) => {
 const useIsoLayoutEffect =
   typeof window === "undefined" ? useEffect : useLayoutEffect;
 
+// Per-bulb vars: --xl-tw/--xl-twd (random duration/delay), --xl-pos (0–1 along
+// the string), --xl-hd (color-cycle offset). data-phase = index % 3, data-parity = index % 2.
 const STYLES = `
-.xl-lit{animation:xl-chase var(--xl-speed,1.8s) steps(1,end) infinite}
-.xl-lit[data-phase="1"]{animation-delay:calc(var(--xl-speed,1.8s) / -3)}
-.xl-lit[data-phase="2"]{animation-delay:calc(var(--xl-speed,1.8s) / -1.5)}
+.xl-p-chase .xl-lit{animation:xl-chase var(--xl-speed,1.8s) steps(1,end) infinite}
+.xl-p-chase .xl-lit[data-phase="1"]{animation-delay:calc(var(--xl-speed,1.8s) / -3)}
+.xl-p-chase .xl-lit[data-phase="2"]{animation-delay:calc(var(--xl-speed,1.8s) / -1.5)}
 @keyframes xl-chase{0%{opacity:1}66.6%{opacity:.08}100%{opacity:1}}
-.xl-twinkle .xl-lit[data-phase]{animation:xl-twinkle var(--xl-tw,1.6s) ease-in-out var(--xl-twd,0s) infinite}
-@keyframes xl-twinkle{0%,100%{opacity:1}45%{opacity:.12}55%{opacity:.12}}
-@media (prefers-reduced-motion:reduce){.xl-lit,.xl-twinkle .xl-lit[data-phase]{animation:none;opacity:1}}
-`;
+
+.xl-p-twinkle .xl-lit{animation:xl-twinkle var(--xl-tw,1.6s) ease-in-out var(--xl-twd,0s) infinite}
+@keyframes xl-twinkle{0%,100%{opacity:1}45%,55%{opacity:.12}}
+
+.xl-p-breathe .xl-lit{animation:xl-breathe 3.6s ease-in-out calc(var(--xl-pos,0) * -3.6s) infinite}
+@keyframes xl-breathe{0%,100%{opacity:1}50%{opacity:.22}}
+
+.xl-p-wave .xl-lit{animation:xl-wave 2.6s linear calc((var(--xl-pos,0) - 1) * 2.6s) infinite}
+@keyframes xl-wave{0%{opacity:.12}5%{opacity:1}30%,100%{opacity:.12}}
+
+.xl-p-color .xl-glass{animation:var(--xl-hue-name) 7s ease-in-out var(--xl-hd,0s) infinite}
+.xl-p-color .xl-stop{animation:var(--xl-hue-name-stop) 7s ease-in-out var(--xl-hd,0s) infinite}
+
+.xl-p-fill .xl-lit{animation:xl-fill 7s ease-in-out calc(var(--xl-pos,0) * 2.4s - 7s) infinite}
+@keyframes xl-fill{0%{opacity:.08}3%,50%{opacity:1}53%,100%{opacity:.08}}
+
+.xl-p-alternate .xl-lit{animation:xl-alt 1.2s steps(1,end) infinite}
+.xl-p-alternate .xl-lit[data-parity="1"]{animation-delay:-.6s}
+@keyframes xl-alt{0%{opacity:1}50%{opacity:.08}}`;
+
+/** Color-cycle keyframes for one palette: each color holds, then eases to the next. */
+function hueKeyframes(name: string, colors: string[]) {
+  const n = colors.length;
+  const frames = (prop: string) => {
+    const holds = colors.map((c, i) => {
+      const a = (i / n) * 100;
+      const b = a + (100 / n) * 0.65;
+      return `${a.toFixed(2)}%,${b.toFixed(2)}%{${prop}:${c}}`;
+    });
+    return `${holds.join("")}100%{${prop}:${colors[0]}}`;
+  };
+  return `@keyframes ${name}{${frames("fill")}}@keyframes ${name}-stop{${frames("stop-color")}}`;
+}
 
 export function ChristmasLights({
   children,
-  sides = ["bottom"],
   colors = DEFAULT_COLORS,
   spacing = 34,
   radius,
   speed = 1.8,
-  variant = "straight",
-  twinkle = false,
+  pattern: patternProp,
+  layout: layoutProp,
   className,
 }: ChristmasLightsProps) {
+  const chosenLayout = usePageLayout();
+  const kind = layoutProp ?? chosenLayout;
   const ref = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const sidesKey = sides.join(",");
+  const rotated = usePagePattern();
+  const pattern = patternProp ?? rotated;
+  const hueName = `xl-hue-${colors.join("").replace(/[^a-zA-Z0-9]/g, "")}`;
 
   useIsoLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const list = sidesKey.split(",") as LightSide[];
 
     const update = () => {
       const w = el.offsetWidth;
@@ -421,15 +619,7 @@ export function ChristmasLights({
       // Tighter spacing on narrow screens keeps enough bulbs to read as a string
       const gap = w < 480 ? spacing * 0.85 : spacing;
       setLayout(
-        buildLayout(
-          w,
-          h,
-          radius ?? readRadius(el),
-          list,
-          gap,
-          colors.length,
-          variant,
-        ),
+        BUILDERS[kind](w, h, radius ?? readRadius(el), gap, colors.length),
       );
     };
 
@@ -437,17 +627,19 @@ export function ChristmasLights({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [sidesKey, spacing, radius, colors.length, variant]);
+  }, [spacing, radius, colors.length, kind]);
 
   const svgProps = layout && {
     className: cn(
       "pointer-events-none absolute overflow-visible",
-      twinkle && "xl-twinkle",
+      `xl-p-${pattern}`,
     ),
     style: {
       left: -OVERFLOW,
       top: -OVERFLOW,
       "--xl-speed": `${speed}s`,
+      "--xl-hue-name": hueName,
+      "--xl-hue-name-stop": `${hueName}-stop`,
     } as CSSProperties,
     width: layout.w + OVERFLOW * 2,
     height: layout.h + OVERFLOW * 2,
@@ -471,6 +663,11 @@ export function ChristmasLights({
       <style href="christmas-lights" precedence="default">
         {STYLES}
       </style>
+      {pattern === "color" && (
+        <style href={hueName} precedence="default">
+          {hueKeyframes(hueName, colors)}
+        </style>
+      )}
       {layout && svgProps && (
         <svg aria-hidden="true" {...svgProps}>
           <LightString
@@ -478,6 +675,7 @@ export function ChristmasLights({
             colors={colors}
             wires={layout.wires}
             bulbs={layout.bulbs}
+            pins={layout.pins}
           />
         </svg>
       )}
@@ -491,22 +689,46 @@ function LightString({
   colors,
   wires,
   bulbs,
+  pins = [],
 }: {
   uid: string;
   colors: string[];
   wires: Layout["wires"];
   bulbs: Bulb[];
+  pins?: Point[];
 }) {
   return (
     <>
       <defs>
-        {colors.map((c, i) => (
-          <radialGradient key={`${i}-${c}`} id={`${uid}h${i}`}>
-            <stop offset="0%" stopColor={c} stopOpacity={0.6} />
-            <stop offset="45%" stopColor={c} stopOpacity={0.22} />
-            <stop offset="100%" stopColor={c} stopOpacity={0} />
-          </radialGradient>
-        ))}
+        {colors.map((c, i) => {
+          // Halo gradients cycle with their bulbs in the color pattern
+          const hue = hueDelay(i, colors.length);
+          return (
+            <radialGradient key={`${i}-${c}`} id={`${uid}h${i}`}>
+              <stop
+                className="xl-stop"
+                style={hue}
+                offset="0%"
+                stopColor={c}
+                stopOpacity={0.6}
+              />
+              <stop
+                className="xl-stop"
+                style={hue}
+                offset="45%"
+                stopColor={c}
+                stopOpacity={0.22}
+              />
+              <stop
+                className="xl-stop"
+                style={hue}
+                offset="100%"
+                stopColor={c}
+                stopOpacity={0}
+              />
+            </radialGradient>
+          );
+        })}
       </defs>
 
       <g transform={`translate(${OVERFLOW} ${OVERFLOW})`}>
@@ -516,7 +738,8 @@ function LightString({
             key={`h${b.id}`}
             className="xl-lit"
             data-phase={b.phase}
-            style={twinkleVars(b)}
+            data-parity={b.index % 2}
+            style={bulbVars(b)}
             cx={b.x}
             cy={b.y}
             r={20}
@@ -537,6 +760,18 @@ function LightString({
           />
         ))}
 
+        {pins.map((p) => (
+          <circle
+            key={`p${fmt(p)}`}
+            cx={p.x}
+            cy={p.y}
+            r={2.2}
+            fill="#2c3b2f"
+            stroke="#8a9b8d"
+            strokeWidth={0.8}
+          />
+        ))}
+
         {bulbs.map((b) => {
           const c = colors[b.color];
           return (
@@ -548,8 +783,18 @@ function LightString({
               <rect x={-2} y={-1} width={4} height={4} rx={1} fill="#2c3b2f" />
               {/* Unlit glass: always there, so off bulbs still read as bulbs */}
               <path d={GLASS} fill={c} fillOpacity={0.28} />
-              <g className="xl-lit" data-phase={b.phase} style={twinkleVars(b)}>
-                <path d={GLASS} fill={c} />
+              <g
+                className="xl-lit"
+                data-phase={b.phase}
+                data-parity={b.index % 2}
+                style={bulbVars(b)}
+              >
+                <path
+                  className="xl-glass"
+                  style={hueDelay(b.color, colors.length)}
+                  d={GLASS}
+                  fill={c}
+                />
                 <ellipse
                   cx={-1.1}
                   cy={6}
@@ -567,11 +812,16 @@ function LightString({
   );
 }
 
-const twinkleVars = (b: Bulb) =>
+const bulbVars = (b: Bulb) =>
   ({
     "--xl-tw": `${b.dur.toFixed(2)}s`,
     "--xl-twd": `${b.delay.toFixed(2)}s`,
+    "--xl-pos": b.pos.toFixed(3),
   }) as CSSProperties;
+
+/** Color pattern: start each color's cycle at its own place in the palette. */
+const hueDelay = (color: number, count: number) =>
+  ({ "--xl-hd": `${((-color / count) * 7).toFixed(2)}s` }) as CSSProperties;
 
 // Teardrop bulb, socket at y=3, tip at y=BULB_LEN (local space, hanging along +y)
 const GLASS = `M-2 3 C-4.2 5.5 -3.6 9 0 ${BULB_LEN} C3.6 9 4.2 5.5 2 3 Z`;

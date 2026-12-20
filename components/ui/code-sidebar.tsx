@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useState, ReactNode, useEffect, use, useCallback } from 'react';
-import { PuzzlePieceIcon, FileTsxIcon, FileJsxIcon, GearIcon } from '@phosphor-icons/react';
+import { FileTsxIcon, FileJsxIcon, GearIcon } from '@phosphor-icons/react';
 import { usePathname } from 'next/navigation';
 import Code from './code';
 import { CodeIcon, EyeIcon } from '@phosphor-icons/react/dist/ssr';
@@ -138,25 +138,17 @@ function CodeSidebarContent({ data, activeTab, setActiveTab }: {
 }) {
   return (
     <>
-      <div>
-        <div className='font-semibold font-sans text-base-content/70 flex justify-between items-center'>
-          <div className=' inline-flex justify-center items-center gap-1 '>
-            <PuzzlePieceIcon size={20} weight='bold' />
-            <span className='mt-0.5'> Usage </span>
-          </div>
-        </div>
-        <div className='relative mt-1'>
-          <Code
-            filename={activeTab === 'js' ? 'app/page.jsx' : 'app/page.tsx'}
-            language='jsx'
-            dynamic={data.rawUsage}
-            htmlCode={data.usage}
-            code={data.rawUsage}
-            backgroundId={data.id}
-            backgroundName={data.name}
-            codeType='usage'
-          />
-        </div>
+      <div className='relative'>
+        <Code
+          filename={activeTab === 'js' ? 'app/page.jsx' : 'app/page.tsx'}
+          language='jsx'
+          dynamic={data.rawUsage}
+          htmlCode={data.usage}
+          code={data.rawUsage}
+          backgroundId={data.id}
+          backgroundName={data.name}
+          codeType='usage'
+        />
       </div>
       <div className='mt-4'>
         {/* Segmented control: a refracting tile with an inset pill on

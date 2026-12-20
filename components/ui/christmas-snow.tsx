@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
  *   Sweeping the cursor across a pile brushes the snow off as loose flakes.
  * - Falling flakes pass *behind* any element marked `data-snow-occluder`: they are
  *   erased over its box each frame. Piles are still drawn in front.
- * - pointer-events: none, so it never blocks the site. Disabled under prefers-reduced-motion.
+ * - pointer-events: none, so it never blocks the site. Runs regardless of prefers-reduced-motion.
  */
 
 const SPRITE_SIZE = 64;
@@ -442,12 +442,10 @@ const ChristmasSnow = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [enabled, setEnabled] = useState(false);
 
+  // Mount-only gate (canvas is client-side). Intentionally ignores
+  // prefers-reduced-motion so the snow always shows.
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setEnabled(!mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
+    setEnabled(true);
   }, []);
 
   useEffect(() => {

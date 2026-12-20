@@ -27,7 +27,20 @@ interface NotifyOptions {
   icon?: Icon;
   /** Replaces the tone's icon color. */
   iconClassName?: string;
+  /**
+   * Skip on phones. Use when the control that was tapped already confirms the
+   * action itself (e.g. its icon flips to a check): on a small screen a toast
+   * always covers some other control.
+   */
+  desktopOnly?: boolean;
+  /** ms before it hides itself. Default: the tone's duration. */
+  duration?: number;
 }
+
+/** Same breakpoint as useMediaQuery's `isMobile`. */
+const isPhone = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia("(max-width: 640px)").matches;
 
 interface GlassToastProps extends NotifyOptions {
   id: string | number;
@@ -70,9 +83,11 @@ function GlassToast({ id, tone, title, description, icon, iconClassName }: Glass
 const MAX_TOASTS = 3;
 
 const show = (tone: Tone) => (title: ReactNode, options: NotifyOptions = {}) => {
+  const { desktopOnly, duration, ...rest } = options;
+  if (desktopOnly && isPhone()) return undefined;
   const id = toast.custom(
-    (id) => <GlassToast id={id} tone={tone} title={title} {...options} />,
-    { duration: TONES[tone].duration },
+    (id) => <GlassToast id={id} tone={tone} title={title} {...rest} />,
+    { duration: duration ?? TONES[tone].duration },
   );
   // Sonner only hides toasts past `visibleToasts`; they stay mounted and
   // pile up under the glass. Dismiss the overflow so the stack stays capped.

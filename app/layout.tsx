@@ -7,6 +7,7 @@ import { BackgroundProvider } from "@/lib/background-context";
 import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/components/layout/command-palette";
 import { Toaster } from "@/components/ui/toaster";
+import { LightsShortcuts } from "@/components/ui/christmas-lights";
 import { CommandPaletteContextProvider } from "@/components/layout/command-palette/context";
 import Script from "next/script";
 import { GLASS_DETECT_SCRIPT } from "@/lib/liquid-glass/filter";
@@ -140,6 +141,8 @@ export default function RootLayout({
         </div>
         {/* Outside the page wrapper's stacking context, above the sidebars */}
         <Toaster />
+        {/* L / B shortcuts for the Christmas lights, plus a first-visit hint */}
+        <LightsShortcuts />
       </body>
     </html>
   );

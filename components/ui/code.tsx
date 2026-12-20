@@ -4,7 +4,6 @@ import { FolderSimpleIcon, ClipboardTextIcon, FileIcon, CheckIcon, LinkIcon } fr
 import { MouseEvent, useEffect, useState } from "react"
 import { BundledLanguage, codeToHtml } from 'shiki';
 import { analytics } from '@/lib/analytics';
-import { LiquidGlass } from './liquid-glass';
 import { notify } from './toaster';
 
 type Props = {
@@ -20,6 +19,54 @@ type Props = {
   backgroundName?: string;
   codeType?: 'usage' | 'tsx' | 'jsx';
 };
+
+// Plain icon buttons: no background, so nothing clashes with the header's corners
+const COPY_BUTTON =
+  'group p-1.5 cursor-pointer text-gray-400 transition-[color,scale] duration-150 hover:text-gray-100 active:scale-90';
+
+/**
+ * The file path on a single line, never wrapping. On narrow screens the
+ * middle folders collapse to "…" (app / … / background.jsx); the full path
+ * is in the tooltip.
+ */
+function FilePath({ path }: { path: string }) {
+  const parts = path.split('/');
+  const file = parts[parts.length - 1];
+  const folders = parts.slice(0, -1);
+  const [first, ...middle] = folders;
+
+  const folder = (name: string) => (
+    <span className='inline-flex items-center gap-1 text-gray-500'>
+      <FolderSimpleIcon size={15} weight='duotone' className='shrink-0' />
+      {name}
+    </span>
+  );
+  const slash = <span className='mx-1 text-gray-600'>/</span>;
+
+  return (
+    <div
+      title={path}
+      className='flex min-w-0 items-center overflow-hidden whitespace-nowrap text-[0.70rem] sm:text-xs font-medium font-mono'
+    >
+      {first !== undefined && <>{folder(first)}{slash}</>}
+      {middle.length > 0 && (
+        <>
+          <span className='text-gray-500 sm:hidden'>…</span>
+          <span className='sm:hidden'>{slash}</span>
+          {middle.map((name) => (
+            <span key={name} className='hidden sm:inline-flex items-center'>
+              {folder(name)}{slash}
+            </span>
+          ))}
+        </>
+      )}
+      <span className='inline-flex min-w-0 items-center gap-1 text-gray-100'>
+        <FileIcon size={15} weight='bold' className='shrink-0' />
+        <span className='truncate'>{file}</span>
+      </span>
+    </div>
+  );
+}
 
 export default function Code({ htmlCode, code, filename, dynamic, language, type, id, raw, backgroundId, backgroundName, codeType }: Props) {
   const [html, setHtml] = useState<string>(htmlCode)
@@ -37,7 +84,8 @@ export default function Code({ htmlCode, code, filename, dynamic, language, type
     const button = e.currentTarget;
     button.classList.add('clicked');
     const copied = (title: string) => () =>
-      notify.success(title, { icon: ClipboardTextIcon });
+      // The button's own check mark confirms it on phones
+      notify.success(title, { icon: ClipboardTextIcon, desktopOnly: true });
     const blocked = () =>
       notify.error("Couldn't copy", { description: "The browser blocked access to the clipboard." });
 
@@ -53,71 +101,45 @@ export default function Code({ htmlCode, code, filename, dynamic, language, type
     if (codeType) {
       analytics.codeCopy(backgroundId, backgroundName, codeType);
     }
-    setTimeout(() => button.classList.remove('clicked'), 500);
+    setTimeout(() => button.classList.remove('clicked'), 1500);
   };
 
   return (
-    // A plain dark surface, no glass, so the code stays readable. No
-    // backdrop-filter anywhere in here either: it would turn the block into
-    // the copy buttons' backdrop root and stop them refracting.
+    // A plain dark surface, no glass, so the code stays readable.
     <div className='bg-black/60 rounded-xl'>
       <div
         className={cn('flex gap-2 justify-between items-center px-2 py-1.5 border-b',
           'border-white/10 bg-white/3 rounded-t-xl')}
       >
-        {filename &&
-          // Clipped here, not on the header: that would cut off the copy
-          // buttons' shadow and hover scale
-          <div className="min-w-0 overflow-hidden text-[0.70rem] sm:text-xs font-medium font-mono">
-            {filename.split('/').map((item, i, arr) => (
-              <span key={i} className='inline-flex justify-center items-center'>
-                <span
-                  className={cn(
-                    'inline-flex justify-center items-center gap-1',
-                    i === arr.length - 1 ? 'text-gray-100 ' : 'text-gray-500 hover:text-gray-300 transition-colors'
-                  )}>
-                  {i < arr.length - 1 ? (
-                    <FolderSimpleIcon size={15} weight='duotone' className='inline-block' />
-                  ) : (
-                    <FileIcon size={15} weight='bold' className='inline-block' />
-                  )}
-                  {item}
-                </span>
-                {i < arr.length - 1 && (
-                  <span className="mx-1 text-gray-600">/</span>
-                )}
-              </span>
-            ))}
-          </div>
-        }
-        <div className='flex justify-center items-center gap-1.5'>
+        {filename && <FilePath path={filename} />}
+        <div className='flex shrink-0 justify-center items-center gap-0.5'>
           {
             raw &&
-            <LiquidGlass
-              as="button"
-              preset="button"
+            <button
+              type="button"
+              title="Copy raw URL"
               aria-label="Copy raw URL"
               onClick={(event: MouseEvent<HTMLButtonElement>) => {
                 copyData(event, true)
               }}
-              className="text-white cursor-pointer p-1.5 rounded-full group"
+              className={COPY_BUTTON}
             >
-              <LinkIcon size={15} weight='bold' className="group-[.clicked]:hidden" />
-              <CheckIcon size={15} weight='bold' className="hidden group-[.clicked]:block" />
-            </LiquidGlass>
+              <LinkIcon size={16} weight='bold' className="group-[.clicked]:hidden" />
+              <CheckIcon size={16} weight='bold' className="hidden text-emerald-400 group-[.clicked]:block" />
+            </button>
           }
-          <LiquidGlass
-            as="button"
-            preset="button"
+          <button
+            type="button"
+            title="Copy code"
             aria-label="Copy code"
             onClick={(event: MouseEvent<HTMLButtonElement>) => {
               copyData(event)
             }}
-            className="text-white cursor-pointer p-1.5 rounded-full group"
+            className={COPY_BUTTON}
           >
-            <ClipboardTextIcon size={15} weight='bold' className="group-[.clicked]:hidden" />
-            <CheckIcon size={15} weight='bold' className="hidden group-[.clicked]:block" />
-          </LiquidGlass>
+            <ClipboardTextIcon size={16} weight='bold' className="group-[.clicked]:hidden" />
+            <CheckIcon size={16} weight='bold' className="hidden text-emerald-400 group-[.clicked]:block" />
+          </button>
         </div>
       </div>
       {html ? (
