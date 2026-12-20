@@ -49,7 +49,7 @@ export async function HeroSection() {
       <div
         className={cn(
           "select-none max-lg:hidden max-w-1/2",
-          isDev && "hidden"
+          true && "hidden"
         )}
       >
         <figure>
